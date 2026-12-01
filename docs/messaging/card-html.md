@@ -2,9 +2,9 @@
 
 A card is a message whose attachments make up a small web page, with `index.html` as its entry
 point. The CommCare app shows it inside the chat in a sandboxed WebView: it can draw anything and
-respond to taps, but it cannot reach the network, the app, other messages or the device. The
-message's text shows under the card as a caption. Sending: [sending-messages.md](sending-messages.md),
-with `format: "card-html"`.
+respond to taps, but it cannot load anything from the network, and it has no access to the app,
+other messages or the device. The message's text shows under the card as a caption. Sending:
+[sending-messages.md](sending-messages.md), with `format: "card-html"`.
 
 Good fits: a chart the user taps for values (such as a child's growth chart), a short explainer
 with expandable sections, a tap-through checklist. Bad fits: anything needing typed input, live
@@ -36,7 +36,7 @@ data, links, or state that must last.
 - Rely on anything persisting: the page starts afresh whenever the card reloads (scrolled well out
   of view, opened full screen, the chat reopened). IndexedDB and cookies on the card's own origin
   survive reloads until the user logs out, at best.
-- Run long loops or heavy work. A card that hangs stops every card on screen.
+- Run long loops or heavy work. A card that hangs takes every card on screen down with it.
 
 Every response carries this Content Security Policy, which the page can tighten but not loosen:
 
@@ -59,7 +59,8 @@ default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src '
 | CommCare before 2.66.0 | The legacy message |
 | Android 7 or older, or a WebView too old for the sandbox | The caption and "This content can't be shown on this device" |
 | No `index.html` | The caption and "This content can't be shown" |
-| The page hangs or crashes its renderer | "This content stopped working" on every card on screen, until the app restarts |
+| The page crashes its renderer | "This content stopped working" on every card on screen, until the app restarts |
+| The page hangs (a script that never finishes) | On Android 10 or later, the same as a crash. On Android 8 and 9, the card freezes, and the other cards on screen with it |
 
 ## Template
 

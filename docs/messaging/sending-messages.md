@@ -25,8 +25,8 @@ does not support this message format.
 | JSON field | |
 |---|---|
 | `channel` | The channel id. The user must have consented |
-| `message_id` | A new UUID. Reusing one is refused, so a retry of a sent message is safe |
-| `content` | The message text, encrypted; markdown allowed. May be left out only when there are attachments |
+| `message_id` | A UUID you make once per message. Send the same one when you retry: a repeat is refused with `MESSAGE_ID_ALREADY_EXISTS`, so the user never gets the message twice |
+| `content` | The message text, encrypted; markdown allowed. May be left out only when there are attachments. Leave it out rather than encrypting empty text, which is refused |
 | `content_legacy_msg` | Optional, encrypted: what apps that cannot show rich messages display instead, such as "Update the app to see this message." Required when there is no `content` |
 | `format` | Optional, up to 50 characters: how the app should show the message. See [Formats](#formats) |
 | `attachments` | Optional. One `{"name", "type", "size"}` per file: `name` unique within the message, `type` the MIME type, `size` the byte count of the encrypted file |
@@ -47,7 +47,7 @@ sizes and expiry, so keep anything sensitive out of file names.
 Uses `requests` and `cryptography`.
 
 ```python
-import base64, json, mimetypes, os, uuid
+import base64, json, mimetypes, os
 
 import requests
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -65,19 +65,26 @@ def encrypt_file(key_b64, data):
     return nonce + AESGCM(base64.b64decode(key_b64)).encrypt(nonce, data, None)
 
 
-def send(personalid_url, client_id, secret, channel_id, key_b64, text, legacy=None, files=None, format=None):
-    """files: {attachment name: bytes}. Returns the new message id."""
+def send(personalid_url, client_id, secret, channel_id, key_b64, message_id, text="", legacy=None, files=None,
+         format=None):
+    """Sends one message. Returns its id.
+
+    message_id: make it once per message (str(uuid.uuid4())) and pass the same one to every retry.
+    text may be empty when there are files; legacy is then required.
+    files: {attachment name: bytes}.
+    """
     files = files or {}
     blobs = {name: encrypt_file(key_b64, data) for name, data in files.items()}
     message = {
         "channel": channel_id,
-        "message_id": str(uuid.uuid4()),
-        "content": encrypt_text(key_b64, text),
+        "message_id": message_id,
         "attachments": [
             {"name": name, "type": mimetypes.guess_type(name)[0] or "application/octet-stream", "size": len(blob)}
             for name, blob in blobs.items()
         ],
     }
+    if text:
+        message["content"] = encrypt_text(key_b64, text)
     if legacy:
         message["content_legacy_msg"] = encrypt_text(key_b64, legacy)
     if format:
@@ -87,6 +94,8 @@ def send(personalid_url, client_id, secret, channel_id, key_b64, text, legacy=No
         parts[f"attachment_{index}"] = (name, blob, "application/octet-stream")
     response = requests.post(f"{personalid_url}/messaging/create_message/", files=parts,
                              auth=(client_id, secret), headers={"X-Messaging-Version": "2"}, timeout=60)
+    if response.status_code == 400 and response.json().get("errors") == "MESSAGE_ID_ALREADY_EXISTS":
+        return message_id  # an earlier attempt got through
     response.raise_for_status()
     return response.json()["message_id"]
 ```
@@ -106,7 +115,7 @@ def send(personalid_url, client_id, secret, channel_id, key_b64, text, legacy=No
 | 400 | `INVALID_EXPIRY` | `expires_at` is not in the future |
 | 400 | `UNSUPPORTED_VERSION` | `X-Messaging-Version` is newer than this PersonalID supports |
 | 400 | `CHANNEL_DOES_NOT_EXIST`, `NO_USER_CONSENT` | No such channel for this sender, or the user has not consented |
-| 400 | `MESSAGE_ID_ALREADY_EXISTS` | The `message_id` was used before |
+| 400 | `MESSAGE_ID_ALREADY_EXISTS` | The `message_id` was used before: on a retry, the earlier attempt got through |
 | 403 | `RICH_MESSAGING_DISABLED` | This PersonalID does not accept `create_message` |
 | 413 | `REQUEST_TOO_LARGE` | The request is over 16 MiB |
 
