@@ -20,7 +20,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.validators import RegexValidator
 from sentry_sdk.integrations.celery import CeleryIntegration
 from sentry_sdk.integrations.django import DjangoIntegration
-from sentry_sdk.integrations.logging import LoggingIntegration, ignore_logger
+from sentry_sdk.integrations.logging import LoggingIntegration, ignore_logger_for_events
 from sentry_sdk.integrations.redis import RedisIntegration
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -323,11 +323,31 @@ CACHES = {
     },
 }
 
+# sentry-sdk 3 collects request bodies, user identity and unscrubbed stack frame variables unless told not to.
+# Requests here carry passwords, OTPs, recovery PINs and phone numbers, so keep what 2.x sent by default
+# (send_default_pii=False). From "Migrating from send_default_pii to data_collection" in the SDK's migration
+# guide, plus stack_frame_variables, which 2.x scrubbed without being asked.
+_SENTRY_DENYLIST = {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]}
+SENTRY_DATA_COLLECTION = {
+    "user_info": False,
+    "http_bodies": [],
+    "graphql": {"document": False, "variables": False},
+    "gen_ai": {"inputs": False, "outputs": False},
+    "mcp": {"inputs": False, "outputs": False},
+    "database_query_data": False,
+    "queues": False,
+    "http_headers": {"request": _SENTRY_DENYLIST},
+    "cookies": _SENTRY_DENYLIST,
+    "url_query_params": _SENTRY_DENYLIST,
+    "stack_frame_variables": {"mode": "denylist"},
+}
+
 if SENTRY_DSN:
-    ignore_logger("django.security.DisallowedHost")
+    ignore_logger_for_events("django.security.DisallowedHost")
     sentry_logging = LoggingIntegration(
-        level=logging.INFO,  # Capture info and above as breadcrumbs
+        breadcrumb_level=logging.INFO,  # Capture info and above as breadcrumbs
         event_level=logging.ERROR,  # Send errors as events
+        level=None,  # Do not send log records to Sentry Logs
     )
     integrations = [
         sentry_logging,
@@ -341,6 +361,7 @@ if SENTRY_DSN:
         integrations=integrations,
         environment=SENTRY_ENVIRONMENT,
         traces_sampler=traces_sampler,
+        data_collection=SENTRY_DATA_COLLECTION,
     )
 
 SECRET_KEY = env(
