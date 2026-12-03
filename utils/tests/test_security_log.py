@@ -91,7 +91,7 @@ class TestRequestLine:
         auth_device.post("/users/heartbeat", {})
         auth_device.post("/users/heartbeat", {})
 
-        first, second = [r.request_log["request_id"] for r in caplog.records if r.name == REQUEST_LOGGER]
+        first, second = (r.request_log["request_id"] for r in caplog.records if r.name == REQUEST_LOGGER)
         assert first != second
 
     def test_the_context_is_closed_after_the_request(self, auth_device):
