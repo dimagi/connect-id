@@ -3,7 +3,7 @@ name = "connectid"
 version = "0.0.1"
 requires-python = "==3.11.*"
 dependencies = [
-    "boto3==1.44.9",
+    "boto3==1.44.14",
     "celery==5.7.0",
     "django>=5.2.19,<5.3",
     "django-allow-cidr==0.8.0",
@@ -22,13 +22,13 @@ dependencies = [
     "fcm-django==3.2.1",
     "geopy==2.5.0",
     "google-api-python-client==2.202.0",
-    "google-auth==2.63.0",
+    "google-auth==2.63.1",
     "google-cloud-bigquery>=3.47.0",
     "gunicorn==27.0.1",
     "phonenumberslite==9.0.44",
     "psycopg2==2.9.13",
-    "redis==8.1.0",
-    "sentry-sdk==3.0.0",
+    "redis==8.2.0",
+    "sentry-sdk==3.0.1",
     "twilio==9.13.0",
     "whitenoise==6.12.0",
     "zxcvbn==4.5.0",
