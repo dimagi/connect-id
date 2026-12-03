@@ -72,6 +72,11 @@ class TestClientIp:
     def test_ipv6(self):
         assert self.ip("2001:db8::1, 10.0.0.5") == "2001:db8::1"
 
+    @pytest.mark.parametrize("value", ["fe80::1%eth0 user_id=1", "fe80::1%x\nWARNING forged", "fe80::1%eth0"])
+    def test_an_ipv6_scope_id_is_masked(self, value):
+        # ipaddress accepts any text after "%" as an IPv6 scope ID, newlines included.
+        assert self.ip(value) == "?"
+
     def test_text_that_is_not_an_address_is_masked(self):
         # Fewer entries than proxies: the request skipped one, so the entry used is the caller's own text.
         assert self.ip("evil\nWARNING forged") == "?"

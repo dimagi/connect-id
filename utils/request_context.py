@@ -47,10 +47,14 @@ def client_ip(request: HttpRequest) -> str:
     X-Forwarded-For, so entries the client sent itself are not used.
 
     A request that skipped a proxy can still put its own text there, so anything that isn't an IP address
-    becomes `?` rather than reaching a log line.
+    becomes `?` rather than reaching a log line. That includes an IPv6 address with a scope ID
+    (`fe80::1%eth0`): ipaddress accepts any text after the `%`, spaces and newlines included.
     """
     ident = BaseThrottle().get_ident(request)
     try:
-        return str(ipaddress.ip_address((ident or "").strip()))
+        address = ipaddress.ip_address((ident or "").strip())
     except ValueError:
         return UNKNOWN_IP
+    if getattr(address, "scope_id", None) is not None:
+        return UNKNOWN_IP
+    return str(address)
