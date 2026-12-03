@@ -5,6 +5,7 @@ so they can be searched and counted in the logs (see docs/security-logging.md). 
 also carries the route, the client IP and the request ID of its `connectid.requests` line.
 """
 
+import asyncio
 import logging
 import re
 
@@ -71,8 +72,22 @@ def _clean(value):
 
 
 def _actor_id(request):
-    """The pk of the signed-in caller, if there is one. Fake users (services, sessions) have none."""
+    """The pk of the signed-in caller, if there is one. Fake users (services, sessions) have none.
+
+    Left out in async code (the /status/ view): `request.user` may still have to load the session's user, a
+    database query Django refuses to run there.
+    """
+    if _in_event_loop():
+        return None
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return None
     return user.pk
+
+
+def _in_event_loop():
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True

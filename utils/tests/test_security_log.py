@@ -207,6 +207,17 @@ class TestRefusedRequests:
         assert event["event"] == "health_check_denied"
         assert "guess" not in caplog.text
 
+    def test_bad_health_check_token_from_a_signed_in_admin(self, client, settings, caplog):
+        # /status/ is an async view, so the event must not load the session's user from the database there.
+        settings.HEALTH_CHECK_TOKENS = ["secret"]
+        admin = UserFactory(is_staff=True, is_superuser=True)
+        client.force_login(admin, backend="django.contrib.auth.backends.ModelBackend")
+
+        response = client.get("/status/?token=guess")
+
+        assert response.status_code == 404
+        assert len(events(caplog, "health_check_denied")) == 1
+
     def test_admin_login_failure_and_success(self, client, caplog):
         admin = UserFactory(password="right", is_staff=True, is_superuser=True)
         login_url = reverse("admin:login")
