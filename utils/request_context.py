@@ -1,0 +1,56 @@
+"""What is known about the request being handled, for code that logs without having the request in hand.
+
+`utils.middleware.RequestLoggingMiddleware` opens a context for each request and closes it when the response
+is ready. Outside a request (a Celery task, a management command) there is none.
+"""
+
+import ipaddress
+import uuid
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+from django.http import HttpRequest
+from rest_framework.throttling import BaseThrottle
+
+UNKNOWN_IP = "?"
+
+
+@dataclass
+class RequestContext:
+    request: HttpRequest
+    # Random per request, on the request line and on every security event logged while handling it.
+    request_id: str
+    ip: str
+    # How many security events have been logged for this request (see utils.security_log).
+    security_events: int = 0
+
+
+_current: ContextVar[RequestContext | None] = ContextVar("request_context", default=None)
+
+
+def begin(request: HttpRequest):
+    """Open the context for `request`. Returns it and the token to hand to end()."""
+    context = RequestContext(request=request, request_id=uuid.uuid4().hex[:16], ip=client_ip(request))
+    return context, _current.set(context)
+
+
+def end(token):
+    _current.reset(token)
+
+
+def current() -> RequestContext | None:
+    return _current.get()
+
+
+def client_ip(request: HttpRequest) -> str:
+    """The client's address as the DRF throttles see it: `NUM_PROXIES` entries from the right of
+    X-Forwarded-For, so entries the client sent itself are not used.
+
+    A request that skipped a proxy can still put its own text there, so anything that isn't an IP address
+    becomes `?` rather than reaching a log line.
+    """
+    ident = BaseThrottle().get_ident(request)
+    try:
+        return str(ipaddress.ip_address((ident or "").strip()))
+    except ValueError:
+        return UNKNOWN_IP

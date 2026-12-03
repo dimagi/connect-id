@@ -5,6 +5,8 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.views.decorators.cache import never_cache
 from health_check.views import HealthCheckView
 
+from utils.security_log import HEALTH_CHECK_DENIED, log_security_event
+
 from .health_checks import CHECK_SUBSETS
 
 
@@ -54,7 +56,10 @@ class HealthCheck(HealthCheckView):
     """
 
     async def dispatch(self, request, *args, subset="general", **kwargs):
-        if not _has_valid_token(request) or subset not in CHECK_SUBSETS:
+        if not _has_valid_token(request):
+            log_security_event(HEALTH_CHECK_DENIED)
+            raise Http404
+        if subset not in CHECK_SUBSETS:
             raise Http404
         self.checks = CHECK_SUBSETS[subset]
         return await super().dispatch(request, *args, **kwargs)

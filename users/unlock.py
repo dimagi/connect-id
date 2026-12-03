@@ -1,3 +1,4 @@
+import logging
 import secrets
 
 from django.db import transaction
@@ -5,6 +6,7 @@ from django.db.models import Q
 
 from users.exceptions import UnlockUserError
 from users.models import ConnectUser
+from utils.security_log import ACCOUNT_UNLOCKED, log_security_event
 
 
 def find_unlock_candidates(phone_number=None, user_id=None):
@@ -65,4 +67,5 @@ def unlock_and_issue_backup_code(user, disable_current_active_user=True):
         )
 
     user.save(update_fields=["is_active", "is_locked", "failed_backup_code_attempts", "recovery_pin"])
+    log_security_event(ACCOUNT_UNLOCKED, logging.INFO, user_id=user.pk)
     return backup_code

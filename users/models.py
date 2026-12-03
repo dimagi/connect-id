@@ -29,6 +29,7 @@ from users.hashers import check_secret_password, make_secret_password
 from users.services import get_user_photo_base64
 from users.validators import validate_language_codes, validate_not_after_tomorrow
 from utils.rate_limit import BLOCKED, SUPPRESSED, log_event
+from utils.security_log import OTP_FAILED, log_security_event
 
 from .const import (
     CREDENTIAL_AWARDED_ACTION,
@@ -202,6 +203,7 @@ class BaseOTPDevice(SideChannelDevice):
             self.token = locked.token
             self.valid_until = locked.valid_until
             if self.is_exhausted:
+                self._log_failed_verification("exhausted")
                 return False
             verified = super().verify_token(token)
             if verified:
@@ -211,8 +213,18 @@ class BaseOTPDevice(SideChannelDevice):
                 self.failed_verifications += 1
                 if self.is_exhausted:
                     self._burn_token()
+                self._log_failed_verification("incorrect")
             self.save()
             return verified
+
+    def _log_failed_verification(self, reason):
+        log_security_event(
+            OTP_FAILED,
+            device=type(self).__name__,
+            user_id=getattr(self, "user_id", None),
+            reason=reason,
+            attempts_left=self.verify_attempts_left,
+        )
 
     def _send_otp(self):
         raise NotImplementedError
