@@ -300,6 +300,8 @@ jobs:
       - name: Create Sentry release
         if: ${{ success() && steps.recheck.outputs.go == 'true' }}
         uses: getsentry/action-release@v3
+        # The deploy is already live by now: a Sentry API blip must not skip the release tag or fail the run
+        continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         with:
