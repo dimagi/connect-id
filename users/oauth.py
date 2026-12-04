@@ -4,6 +4,7 @@ from oauthlib.oauth2.rfc6749.errors import OAuth2Error
 from users.const import ErrorCodes
 from users.device_utils import check_login_from_different_device, update_device_last_accessed
 from users.models import ConnectUser
+from utils.security_log import LOGIN_FROM_DIFFERENT_DEVICE, log_security_event
 
 
 class LoginFromDifferentDeviceError(OAuth2Error):
@@ -29,6 +30,7 @@ class ConnectOAuth2Validator(OAuth2Validator):
             except ConnectUser.DoesNotExist:
                 return result
             if check_login_from_different_device(user, password):
+                log_security_event(LOGIN_FROM_DIFFERENT_DEVICE, user_id=user.pk)
                 raise LoginFromDifferentDeviceError()
         return result
 

@@ -224,6 +224,8 @@ REST_FRAMEWORK = {
         "utils.rest_framework.ServiceAwareUserRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {"anon": "1000/day", "user": "10000/day"},
+    # DRF's handler, plus a security event for each refused request (utils.security_log).
+    "EXCEPTION_HANDLER": "utils.rest_framework.exception_handler",
     # Without this DRF keys a client on the whole X-Forwarded-For header, which the client controls.
     "NUM_PROXIES": NUM_PROXIES,
     "DEFAULT_VERSIONING_CLASS": "rest_framework.versioning.AcceptHeaderVersioning",
