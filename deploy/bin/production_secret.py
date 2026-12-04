@@ -357,6 +357,8 @@ def write_secret(args, stored, version):
 # ---------------------------------------------------------------------------------------------------------------------
 # Commands
 
+SHIP_NOW = "It goes out with the next deploy. To ship it now: gh workflow run deploy.yml --ref main"
+
 
 def cmd_list(args):
     secrets = load_secrets()
@@ -399,6 +401,7 @@ def cmd_set(args):
     current, version = fetch_secret(args)
     arn = write_secret(args, {**current, args.name: encoded}, version)
     print(f"set {args.name} in {arn}")
+    print(SHIP_NOW)
     return 0
 
 
@@ -463,6 +466,7 @@ def cmd_import(args):
         return 1
     arn = write_secret(args, {**current, **updates}, version)
     print(f"wrote {len(updates)} keys to {arn}")
+    print(SHIP_NOW)
     return 0
 
 

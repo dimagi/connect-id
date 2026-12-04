@@ -318,6 +318,7 @@ def test_set_creates_then_updates_without_printing_the_value(aws, stdin, capsys)
     assert ps.container_value(stored["OIDC_RSA_PRIVATE_KEY"]) == PEM_ESCAPED.removesuffix("\\n")
     out = capsys.readouterr()
     assert "sup3r" not in out.out + out.err and "AAAA" not in out.out + out.err
+    assert "gh workflow run deploy.yml --ref main" in out.out
 
 
 def test_set_prompts_without_echo_on_a_terminal(aws, monkeypatch):
