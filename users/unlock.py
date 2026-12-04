@@ -1,3 +1,4 @@
+import contextvars
 import logging
 import secrets
 
@@ -67,5 +68,9 @@ def unlock_and_issue_backup_code(user, disable_current_active_user=True):
         )
 
     user.save(update_fields=["is_active", "is_locked", "failed_backup_code_attempts", "recovery_pin"])
-    log_security_event(ACCOUNT_UNLOCKED, logging.INFO, user_id=user.pk)
+    # Only once the unlock is committed: a caller's own transaction (the admin view's) may still roll it back.
+    # Run in a copy of this context, so the event keeps the request it came from (route, IP, admin).
+    user_id = user.pk
+    context = contextvars.copy_context()
+    transaction.on_commit(lambda: context.run(log_security_event, ACCOUNT_UNLOCKED, logging.INFO, user_id=user_id))
     return backup_code

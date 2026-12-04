@@ -2,6 +2,7 @@ import base64
 import logging
 
 import pytest
+from django.db import transaction
 from django.urls import reverse
 from oauth2_provider.models import Application
 from rest_framework.test import APIRequestFactory
@@ -341,28 +342,42 @@ class TestAccountChanges:
         assert (event["event"], event["user_id"]) == ("password_changed", user.pk)
         assert "a-Long&Complex-passw0rd" not in caplog.text
 
-    def test_unlock_names_the_admin_who_did_it(self, client, caplog):
+    def test_unlock_names_the_admin_who_did_it(self, client, caplog, django_capture_on_commit_callbacks):
         admin = UserFactory(phone_number="+27821110000", is_staff=True, is_superuser=True)
         locked = UserFactory(phone_number="+27821234567", is_active=False, is_locked=True)
         client.force_login(admin, backend="django.contrib.auth.backends.ModelBackend")
 
-        client.post(
-            reverse("admin:users_connectuser_unlock"),
-            {
-                "phone_number": locked.phone_number.as_e164,
-                "user_id": "",
-                "unlock_user_id": str(locked.pk),
-                "confirm": "Unlock and generate backup code",
-            },
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            client.post(
+                reverse("admin:users_connectuser_unlock"),
+                {
+                    "phone_number": locked.phone_number.as_e164,
+                    "user_id": "",
+                    "unlock_user_id": str(locked.pk),
+                    "confirm": "Unlock and generate backup code",
+                },
+            )
 
         [event] = events(caplog, "account_unlocked")
         assert event["user_id"] == locked.pk
         assert event["actor_id"] == admin.pk
 
-    def test_unlock_from_a_command_has_no_request_fields(self, caplog):
+    def test_unlock_from_a_command_has_no_request_fields(self, caplog, django_capture_on_commit_callbacks):
         locked = UserFactory(is_active=False, is_locked=True)
 
-        unlock_and_issue_backup_code(locked)
+        with django_capture_on_commit_callbacks(execute=True):
+            unlock_and_issue_backup_code(locked)
 
         assert events(caplog) == [{"event": "account_unlocked", "user_id": locked.pk}]
+
+    def test_unlock_rolled_back_is_not_logged(self, caplog, django_capture_on_commit_callbacks):
+        locked = UserFactory(is_active=False, is_locked=True)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            with pytest.raises(RuntimeError), transaction.atomic():
+                unlock_and_issue_backup_code(locked)
+                raise RuntimeError("the caller's next write fails")
+
+        assert events(caplog) == []
+        locked.refresh_from_db()
+        assert locked.is_locked
