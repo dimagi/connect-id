@@ -79,13 +79,10 @@ class RequestLoggingMiddleware:
 
     def __call__(self, request):
         start = time.monotonic()
-        context, token = request_context.begin(request)
-        try:
+        with request_context.open_for(request) as context:
             response = self.get_response(request)
             if response.status_code in self.DENIED_STATUSES and not context.security_events:
                 log_security_event(REQUEST_DENIED, status=response.status_code)
-        finally:
-            request_context.end(token)
         if not request_logger.isEnabledFor(logging.INFO):
             return response
         duration_ms = round((time.monotonic() - start) * 1000)

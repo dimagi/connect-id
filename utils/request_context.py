@@ -6,6 +6,8 @@ is ready. Outside a request (a Celery task, a management command) there is none.
 
 import ipaddress
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -28,14 +30,15 @@ class RequestContext:
 _current: ContextVar[RequestContext | None] = ContextVar("request_context", default=None)
 
 
-def begin(request: HttpRequest):
-    """Open the context for `request`. Returns it and the token to hand to end()."""
+@contextmanager
+def open_for(request: HttpRequest) -> Iterator[RequestContext]:
+    """The context for `request`, current until the `with` block ends, however it ends."""
     context = RequestContext(request=request, request_id=uuid.uuid4().hex[:16], ip=client_ip(request))
-    return context, _current.set(context)
-
-
-def end(token):
-    _current.reset(token)
+    token = _current.set(context)
+    try:
+        yield context
+    finally:
+        _current.reset(token)
 
 
 def current() -> RequestContext | None:
