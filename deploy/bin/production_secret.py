@@ -274,6 +274,8 @@ def _plain_problem(seen):
 
 
 def _multiline_problem(seen):
+    if not seen.replace("\\n", "").strip():  # Kamal's env file writes a newline as \n
+        return "is empty, which a multiline secret can't be"
     if "\\\\" in seen:
         return "has a literal '\\n' (store it with `set`, not by hand)"
     return None

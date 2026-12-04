@@ -129,6 +129,8 @@ def test_plain_values_have_no_newline():
         ("plain", "back\\slash", "backslash"),
         ("plain", "two\nlines", "control character"),
         ("plain", "tab\there", "control character"),
+        ("multiline", "", "is empty"),
+        ("multiline", " \n", "is empty"),  # a blank line pasted into the console
         ("multiline", PEM_ESCAPED, "literal '\\n'"),  # pasted into the console as in an env file
         ("json", json.dumps(CREDENTIALS), "literal backslashes"),  # the JSON file pasted as is
         ("json", "not json", "not valid JSON"),
