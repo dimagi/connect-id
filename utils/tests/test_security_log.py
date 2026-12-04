@@ -302,6 +302,27 @@ class TestCodes:
         assert event["attempts_left"] == device.verify_attempts_left - 1
         assert "000000x" not in caplog.text
 
+    def test_wrong_otp_in_a_session_names_the_account_on_its_number(self, session_client, user, caplog):
+        session = ConfigurationSessionFactory(phone_number=user.phone_number)
+        device = SessionPhoneDeviceFactory(session=session, phone_number=session.phone_number)
+        device.generate_token(valid_secs=600)
+
+        session_client(session).post(reverse("confirm_session_otp"), {"otp": "000000x"})
+
+        [event] = events(caplog, "otp_failed")
+        assert event["user_id"] == user.pk
+        assert session.key not in caplog.text
+
+    def test_wrong_otp_in_a_session_with_no_account_has_no_user_id(self, session_client, caplog):
+        session = ConfigurationSessionFactory()
+        device = SessionPhoneDeviceFactory(session=session, phone_number=session.phone_number)
+        device.generate_token(valid_secs=600)
+
+        session_client(session).post(reverse("confirm_session_otp"), {"otp": "000000x"})
+
+        [event] = events(caplog, "otp_failed")
+        assert "user_id" not in event
+
 
 @pytest.mark.django_db
 class TestAccountChanges:

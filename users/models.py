@@ -221,10 +221,20 @@ class BaseOTPDevice(SideChannelDevice):
         log_security_event(
             OTP_FAILED,
             device=type(self).__name__,
-            user_id=getattr(self, "user_id", None),
+            user_id=self._target_account_id(),
             reason=reason,
             attempts_left=self.verify_attempts_left,
         )
+
+    def _target_account_id(self):
+        """The account a code was for. A session device has no user until the account is known, so it is the
+        active account on the session's number, if there is one: the one a recovery is for."""
+        user_id = getattr(self, "user_id", None)
+        session = getattr(self, "session", None)
+        if user_id is not None or session is None:
+            return user_id
+        account = ConnectUser.objects.filter(phone_number=session.phone_number, is_active=True)
+        return account.values_list("pk", flat=True).first()
 
     def _send_otp(self):
         raise NotImplementedError
