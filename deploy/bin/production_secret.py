@@ -221,21 +221,27 @@ def encode(value):
 # Types
 
 
-def container_target(kind, value):
-    """What the container should get for a value given to `set`, before Kamal's encoding."""
-    if kind == "json":
-        try:
-            return json.dumps(json.loads(value), ensure_ascii=False)
-        except ValueError:
-            raise SecretError("not valid JSON") from None
-    value = value.replace("\r\n", "\n")
-    if kind == "multiline":
-        return value.replace("\n", "\\n")
+def _json_target(value):
+    try:
+        return json.dumps(json.loads(value), ensure_ascii=False)
+    except ValueError:
+        raise SecretError("not valid JSON") from None
+
+
+def _plain_target(value):
     if "\n" in value:
         raise SecretError("has a newline; if it should, give it type multiline in secrets.yml")
     if "\\" in value:
         raise SecretError("has a backslash, which a plain secret can't")
     return value
+
+
+def container_target(kind, value):
+    """What the container should get for a value given to `set`, before Kamal's encoding."""
+    value = value.replace("\r\n", "\n")
+    if kind == "multiline":
+        return value.replace("\n", "\\n")
+    return _json_target(value) if kind == "json" else _plain_target(value)
 
 
 def _strings(value):
@@ -369,21 +375,25 @@ def read_value(name, kind):
     return getpass.getpass(f"{name}: ")
 
 
-def cmd_set(args):
-    secrets = load_secrets()
-    if args.name not in secrets:
-        raise SecretError(f"{args.name} is not in {SECRETS_FILE.name}: add it there (and to .kamal/secrets) first")
-    kind = secrets[args.name]
-    value = read_value(args.name, kind)
+def value_to_store(name, kind, value):
+    """The stored form of a value given to `set`. Raises SecretError naming the key, never the value."""
     if not value:
         raise SecretError("empty value, nothing stored")
     try:
         encoded = encode(container_target(kind, value))
     except SecretError as e:
-        raise SecretError(f"{args.name}: {e}") from None
-    problems = deploy_problems(args.name, kind, encoded)
+        raise SecretError(f"{name}: {e}") from None
+    problems = deploy_problems(name, kind, encoded)
     if problems:
         raise SecretError(problems[0])
+    return encoded
+
+
+def cmd_set(args):
+    secrets = load_secrets()
+    if args.name not in secrets:
+        raise SecretError(f"{args.name} is not in {SECRETS_FILE.name}: add it there (and to .kamal/secrets) first")
+    encoded = value_to_store(args.name, secrets[args.name], read_value(args.name, secrets[args.name]))
     current, version = fetch_secret(args)
     arn = write_secret(args, {**current, args.name: encoded}, version)
     print(f"set {args.name} in {arn}")
