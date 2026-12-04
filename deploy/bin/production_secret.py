@@ -43,7 +43,7 @@ SECRETS_FILE = DEPLOY_DIR / "config" / "secrets.yml"
 KAMAL_SECRETS_FILE = DEPLOY_DIR / ".kamal" / "secrets"
 
 # How settings.py reads each type, and so what `set` expects:
-#   plain      one line, as is
+#   plain      one line, as is; never empty and never with a backslash
 #   multiline  env.str(..., multiline=True): `set` takes the text with real newlines, e.g. a PEM key
 #   json       json.loads: `set` takes any JSON and stores it on one line
 TYPES = ("plain", "multiline", "json")
@@ -233,6 +233,8 @@ def container_target(kind, value):
         return value.replace("\n", "\\n")
     if "\n" in value:
         raise SecretError("has a newline; if it should, give it type multiline in secrets.yml")
+    if "\\" in value:
+        raise SecretError("has a backslash, which a plain secret can't")
     return value
 
 
@@ -256,11 +258,25 @@ def _json_problem(seen):
     return None
 
 
+def _plain_problem(seen):
+    if not seen:
+        return "is empty, which a plain secret can't be"
+    # Kamal's env file escapes a backslash and every control character (a newline, a tab) with a backslash
+    if "\\" in seen:
+        return "has a backslash or a control character such as a newline, which a plain secret can't"
+    return None
+
+
+def _multiline_problem(seen):
+    if "\\\\" in seen:
+        return "has a literal '\\n' (store it with `set`, not by hand)"
+    return None
+
+
 def type_problem(kind, seen):
     """Why the value a container gets (`seen`) would not work for its type, or None."""
-    if kind == "multiline" and "\\\\" in seen:
-        return "has a literal '\\n' (store it with `set`, not by hand)"
-    return _json_problem(seen) if kind == "json" else None
+    checks = {"plain": _plain_problem, "multiline": _multiline_problem, "json": _json_problem}
+    return checks[kind](seen)
 
 
 def deploy_problems(name, kind, stored):
@@ -365,6 +381,9 @@ def cmd_set(args):
         encoded = encode(container_target(kind, value))
     except SecretError as e:
         raise SecretError(f"{args.name}: {e}") from None
+    problems = deploy_problems(args.name, kind, encoded)
+    if problems:
+        raise SecretError(problems[0])
     current, version = fetch_secret(args)
     arn = write_secret(args, {**current, args.name: encoded}, version)
     print(f"set {args.name} in {arn}")

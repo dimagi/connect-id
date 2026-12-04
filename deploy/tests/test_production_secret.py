@@ -147,6 +147,10 @@ def test_plain_values_have_no_newline():
     [
         ("plain", "abc$def", "'$' not written as '\\$'"),
         ("plain", "abc${DEF}", "'$' not written as '\\$'"),
+        ("plain", "", "is empty"),
+        ("plain", "back\\slash", "backslash"),
+        ("plain", "two\nlines", "control character"),
+        ("plain", "tab\there", "control character"),
         ("multiline", PEM_ESCAPED, "literal '\\n'"),  # pasted into the console as in an env file
         ("json", json.dumps(CREDENTIALS), "literal backslashes"),  # the JSON file pasted as is
         ("json", "not json", "not valid JSON"),
@@ -342,10 +346,10 @@ def test_set_refuses_unknown_names_and_bad_values(aws, stdin, capsys):
     stdin.text = "x"
     assert ps.main(["set", "NOT_LISTED"]) == 1
     assert "not in secrets.yml" in capsys.readouterr().err
-    stdin.text = "back\\slash"
+    stdin.text = "zq\\9secret"
     assert ps.main(["set", "SECRET_KEY"]) == 1
     err = capsys.readouterr().err
-    assert "SECRET_KEY: Kamal can't deliver" in err and "slash" not in err
+    assert "SECRET_KEY: has a backslash" in err and "zq" not in err
     stdin.text = ""
     assert ps.main(["set", "SECRET_KEY"]) == 1
     assert aws.writes == []
@@ -402,6 +406,19 @@ def test_import_without_a_terminal_writes_nothing(aws, tmp_path, monkeypatch):
     assert aws.writes == []
 
 
+def test_import_refuses_empty_or_escaped_plain_values(aws, tmp_path, capsys):
+    env_file = tmp_path / "docker.env"
+    # An env file's `\n` is a newline once deployed, which a plain secret can't hold
+    env_file.write_text(f"SECRET_KEY=\nOIDC_RSA_PRIVATE_KEY={PEM_ESCAPED}\n")
+    assert ps.main(["import", "--yes", str(env_file)]) == 1
+    assert "SECRET_KEY: is empty" in capsys.readouterr().err
+    env_file.write_text(f"SECRET_KEY=zq\\n9secret\nOIDC_RSA_PRIVATE_KEY={PEM_ESCAPED}\n")
+    assert ps.main(["import", "--yes", str(env_file)]) == 1
+    err = capsys.readouterr().err
+    assert "SECRET_KEY: has a backslash or a control character" in err and "zq" not in err
+    assert aws.writes == []
+
+
 def test_import_refuses_values_kamal_cannot_deliver(aws, tmp_path, capsys):
     env_file = tmp_path / "docker.env"
     env_file.write_text("SECRET_KEY=back\\slash\n")
@@ -415,6 +432,10 @@ def test_check(aws, capsys):
     aws.existing = {"SECRET_KEY": ps.encode("a$b"), "OIDC_RSA_PRIVATE_KEY": ps.encode(PEM_ESCAPED), "EXTRA": "x"}
     assert ps.main(["check"]) == 0
     assert "not deployed: EXTRA" in capsys.readouterr().out
+
+    aws.existing = {"SECRET_KEY": "", "OIDC_RSA_PRIVATE_KEY": ps.encode(PEM_ESCAPED)}
+    assert ps.main(["check"]) == 1
+    assert "SECRET_KEY: is empty" in capsys.readouterr().out
 
     aws.existing = {"SECRET_KEY": "a$b"}
     assert ps.main(["check"]) == 1

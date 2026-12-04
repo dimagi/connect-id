@@ -156,7 +156,8 @@ workflow from GitHub Actions (Actions > Deploy > Run workflow, on `main`).
 **Adding a secret**: in a PR, add `NAME: type` to `deploy/config/secrets.yml` (type is blank for a plain value,
 `multiline` for one read with `env.str(..., multiline=True)` such as a PEM key, or `json`) and a
 `NAME=$(kamal secrets extract NAME ${SECRETS})` line to `deploy/.kamal/secrets`. Then, from that branch, `set` it
-and `check` **before** merging, since merging deploys it.
+and `check` **before** merging, since merging deploys it. A plain secret must be one line, not empty, and without
+backslashes: `set`, `import` and `check` refuse anything else.
 
 **Removing a secret**: take it out of both files first, and delete it from the secret after that deploy.
 
