@@ -1,0 +1,37 @@
+# Env vars the app reads that production deliberately does not set, so the settings.py default applies.
+# Every env var the app reads must be here, in config/env.yml (plain config) or in config/secrets.yml (secrets);
+# deploy/tests/test_production_secret.py checks.
+
+defaults:
+  - AWS_DEFAULT_REGION
+  - AWS_S3_MESSAGE_ATTACHMENTS_BUCKET_NAME
+  - AWS_S3_PHOTO_BUCKET_NAME
+  - AXES_ENABLED
+  - CELERY_TASK_ALWAYS_EAGER
+  - CELERY_TASK_EAGER_PROPAGATES
+  - CONNECT_DISABLED
+  - DEBUG
+  - DEFAULT_FILE_STORAGE_BACKEND
+  - EMAIL_OTP_VALIDITY_SECONDS
+  - FCM_HTTP_TIMEOUT_SECONDS
+  - NUM_PROXIES
+  - PLAYSTORE_INTEGRITY_DISABLED
+  - RATE_LIMIT_REDIS_URL
+  - REFRESH_TOKEN_EXPIRE_SECONDS
+  - REQUEST_LOG_LEVEL
+  - SENTRY_ENVIRONMENT
+  - SENTRY_TRACES_SAMPLE_RATE
+  - SMS_DEFAULT_VENDOR
+  - WEB_CONCURRENCY
+
+# Only seed a django-constance setting on first run; production edits them in admin (docs/runtime-config.md).
+constance_seeds:
+  - BLACKLISTED_COUNTRY_CODES
+  - OTP_USER_DAILY_LIMIT
+  - OTP_USER_HOURLY_LIMIT
+  - PHONE_COUNTRY_DAILY_LIMIT
+  - PHONE_COUNTRY_HOURLY_LIMIT
+  - RATE_LIMIT_WARN_FRACTION
+  - SMS_NUMBER_DAILY_LIMIT
+  - SMS_NUMBER_HOURLY_LIMIT
+  - SMS_SUPPORTED_COUNTRY_CODES

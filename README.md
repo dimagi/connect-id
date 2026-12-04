@@ -113,7 +113,8 @@ the ALB's address, which is why `NUM_PROXIES` is 2. The celery and celery-beat r
 
 Every role gets the same environment, from `deploy/`:
 
-- **Plain config** (hosts, client IDs, table names): `env.clear` in `config/deploy.yml`.
+- **Plain config** (hosts, client IDs, table names): `config/env.yml`, which `env.clear` in `config/deploy.yml`
+  reads.
 - **Secrets**: the `connect-id/production` secret in AWS Secrets Manager (us-east-1), one JSON key per env var.
   `config/secrets.yml` lists them with their type; `.kamal/secrets` fetches the secret once per deploy and extracts
   each key, and `env.secret` in `config/deploy.yml` reads its list from `config/secrets.yml`.
@@ -129,12 +130,11 @@ from GitHub Actions (Actions > Deploy > Run workflow, on `main`).
 Every env var the app reads (`connectid/settings.py`, `docker/`) must be handled one of three ways, or
 `deploy/tests/test_production_secret.py` fails:
 
-- **Plain config**: add it to `env.clear` in `deploy/config/deploy.yml`, quoted. Merging the PR deploys it. Change
-  a plain value the same way.
+- **Plain config**: add it to `deploy/config/env.yml`, quoted. Merging the PR deploys it. Change a plain value the
+  same way.
 - **Secret**: add it to `deploy/config/secrets.yml` and `deploy/.kamal/secrets`, and store its value before merging
   (see "Adding a secret" below).
-- **Not set in production**, so the `settings.py` default applies: add it to `NOT_DEPLOYED` in
-  `deploy/tests/test_production_secret.py`.
+- **Not set in production**, so the `settings.py` default applies: add it to `deploy/config/not_deployed.yml`.
 
 #### Managing secrets
 
