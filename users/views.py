@@ -121,12 +121,12 @@ def _refuse_session_by_country(phone_number: str) -> JsonResponse | None:
 @require_app_integrity
 def start_device_configuration(request):
     data = request.data
-    logger.info(f"Start configuration for phone: {data}")
     if not data.get("phone_number"):
         return JsonResponse(
             {"error_code": ErrorCodes.MISSING_DATA, "error_sub_code": "PHONE_NUMBER_REQUIRED"},
             status=400,
         )
+    logger.info("Start configuration for phone %s", mask(to_python(data["phone_number"])))
 
     is_demo_user = data["phone_number"].startswith(TEST_NUMBER_PREFIX)
     if not is_demo_user and (refusal := _refuse_session_by_country(data["phone_number"])):
