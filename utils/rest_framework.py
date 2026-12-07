@@ -1,11 +1,48 @@
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import caches
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from oauth2_provider.views.mixins import OAuthLibMixin
 from oauthlib.common import Request as OauthlibRequest
 from rest_framework.authentication import BaseAuthentication, BasicAuthentication
+from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated, PermissionDenied, Throttled
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from messaging.models import MessageServer
+from utils import request_context
+from utils.security_log import AUTH_FAILED, PERMISSION_DENIED, THROTTLED, log_security_event
+
+
+def exception_handler(exc, context):
+    """DRF's exception handler, which also logs a security event for each request it refuses."""
+    # Imported here: rest_framework.views loads the default authentication classes, and users.auth imports
+    # this module.
+    from rest_framework.views import exception_handler as drf_exception_handler
+
+    _log_refusal(exc)
+    return drf_exception_handler(exc, context)
+
+
+def _log_refusal(exc):
+    if isinstance(exc, AuthenticationFailed | NotAuthenticated):
+        current = request_context.current()
+        if current is not None and current.security_events:
+            return  # Something more specific was logged already, e.g. login_failed with the username.
+        log_security_event(AUTH_FAILED, reason=_reason(exc))
+    elif isinstance(exc, PermissionDenied):
+        log_security_event(PERMISSION_DENIED, reason=_reason(exc))
+    elif isinstance(exc, DjangoPermissionDenied):
+        log_security_event(PERMISSION_DENIED, reason="permission_denied")
+    elif isinstance(exc, Throttled):
+        log_security_event(THROTTLED)
+
+
+def _reason(exc):
+    """Our error code if the exception carries one (`{"error_code": ...}`), else DRF's code for it."""
+    detail = exc.detail
+    if isinstance(detail, dict) and "error_code" in detail:
+        return str(detail["error_code"])
+    codes = exc.get_codes()
+    return codes if isinstance(codes, str) else exc.default_code
 
 
 class ClientProtectedResourceAuth(OAuthLibMixin, BaseAuthentication):
