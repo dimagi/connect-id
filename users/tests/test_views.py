@@ -1161,6 +1161,21 @@ class TestStartConfigurationView:
         assert response.json().get("error_code") == ErrorCodes.MISSING_DATA
 
     @skip_app_integrity_check
+    def test_request_data_is_not_logged(self, client, caplog):
+        number = supported_number()
+        with caplog.at_level("INFO", logger="users.views"):
+            response = client.post(
+                reverse("start_device_configuration"),
+                data={"phone_number": number, "cc_device_id": "device-id-1234"},
+                HTTP_CC_INTEGRITY_TOKEN="token",
+                HTTP_CC_REQUEST_HASH="hash",
+            )
+        assert response.status_code == 200
+        assert f"Start configuration for phone +265 …{number[-3:]}" in caplog.text
+        assert number not in caplog.text
+        assert "device-id-1234" not in caplog.text
+
+    @skip_app_integrity_check
     @patch("users.models.MapBox.reverse")
     def test_no_gps_location(self, mock_mapbox_reverse, client):
         mock_location = mock.MagicMock()

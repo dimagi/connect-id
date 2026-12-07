@@ -5,6 +5,9 @@ from urllib.parse import unquote_plus
 
 from rest_framework.settings import api_settings
 
+from utils import request_context
+from utils.security_log import REQUEST_DENIED, log_security_event
+
 request_logger = logging.getLogger("connectid.requests")
 
 
@@ -49,19 +52,26 @@ class CurrentVersionMiddleware:
 
 
 class RequestLoggingMiddleware:
-    """Log one line per request: `request method=... route=... query=... status=... duration_ms=... user_id=...`.
+    """Log one line per request:
+    `request method=... route=... query=... status=... duration_ms=... user_id=... ip=... request_id=...`.
 
     Nothing the caller sent is logged as is, so tokens, phone numbers and forged log lines stay out:
     - `route` is the matched URL pattern (`/users/accept_credential/<slug:invite_id>`), or `<unresolved>`
       when no pattern matches, never the path.
     - `query` is the names of the query parameters, never their values. A name that isn't a plain
       identifier is logged as `?`, and only the first `MAX_QUERY_PARAMS` names are kept.
+    - `ip` is the client's address as the throttles see it (utils.request_context.client_ip), or `?`.
     `/up` is skipped: it is the liveness probe and would drown out the rest.
+
+    It also holds the request context open while the request is handled, so security events
+    (utils.security_log) carry the same `ip` and `request_id`. A 401 or 403 that nothing logged a security
+    event for gets a `request_denied` one here, so every refusal has one.
     """
 
     SKIPPED_URL_NAMES = {"up"}
     UNRESOLVED_ROUTE = "<unresolved>"
     MAX_QUERY_PARAMS = 20
+    DENIED_STATUSES = frozenset({401, 403})
     _SAFE_PARAM_NAME = re.compile(r"[A-Za-z0-9_.\-\[\]]{1,64}")
 
     def __init__(self, get_response):
@@ -69,7 +79,10 @@ class RequestLoggingMiddleware:
 
     def __call__(self, request):
         start = time.monotonic()
-        response = self.get_response(request)
+        with request_context.open_for(request) as context:
+            response = self.get_response(request)
+            if response.status_code in self.DENIED_STATUSES and not context.security_events:
+                log_security_event(REQUEST_DENIED, status=response.status_code)
         if not request_logger.isEnabledFor(logging.INFO):
             return response
         duration_ms = round((time.monotonic() - start) * 1000)
@@ -86,6 +99,8 @@ class RequestLoggingMiddleware:
             "status": response.status_code,
             "duration_ms": duration_ms,
             "user_id": user.pk if user is not None and user.is_authenticated else None,
+            "ip": context.ip,
+            "request_id": context.request_id,
         }
         message = " ".join(["request", *(f"{name}={value}" for name, value in fields.items())])
         request_logger.info(message, extra={"request_log": fields})
