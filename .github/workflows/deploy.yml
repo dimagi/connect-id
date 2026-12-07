@@ -101,7 +101,7 @@ jobs:
 
       - name: Notify Deploy Skipped
         if: ${{ steps.check.outputs.notify_skip == 'true' }}
-        uses: slackapi/slack-github-action@v1.24.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
           channel-id: 'C09HWCJSVJ6'
           payload: |
@@ -255,7 +255,7 @@ jobs:
       - id: slack
         name: Notify Deploy Start
         if: steps.recheck.outputs.go == 'true'
-        uses: slackapi/slack-github-action@v1.24.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
           channel-id: 'C09HWCJSVJ6'
           payload: |
@@ -340,7 +340,7 @@ jobs:
             -F auto_inactive=true > /dev/null
 
       - name: Notify Deploy End
-        uses: slackapi/slack-github-action@v1.24.0
+        uses: slackapi/slack-github-action@v4.1.0
         # Not when the re-check decided to skip: no deploy started, so there is nothing to report
         if: ${{ always() && steps.recheck.outputs.go != 'false' }}
         with:
