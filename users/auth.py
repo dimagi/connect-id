@@ -6,6 +6,7 @@ from users.const import ErrorCodes
 from users.device_utils import check_login_from_different_device, update_device_last_accessed
 from users.models import ConfigurationSession, ConnectUser, IssuingAuthority, SessionUser
 from utils.rest_framework import IssuingAuthorityUser
+from utils.security_log import LOGIN_FROM_DIFFERENT_DEVICE, log_security_event
 
 
 class SessionTokenAuthentication(TokenAuthentication):
@@ -51,6 +52,7 @@ class DeviceBasicAuthentication(BasicAuthentication):
             except ConnectUser.DoesNotExist:
                 raise original_exc from None
             if check_login_from_different_device(user, password):
+                log_security_event(LOGIN_FROM_DIFFERENT_DEVICE, user_id=user.pk)
                 raise exceptions.AuthenticationFailed({"error_code": ErrorCodes.LOGIN_FROM_DIFFERENT_DEVICE})
             raise
 

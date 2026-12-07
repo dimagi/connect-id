@@ -40,6 +40,14 @@ from utils.app_integrity.exceptions import DuplicateSampleRequestError
 from utils.app_integrity.google_play_integrity import AppIntegrityService
 from utils.config import code_set
 from utils.rest_framework import ClientProtectedResourceAuth
+from utils.security_log import (
+    ACCOUNT_LOCKED,
+    ACCOUNT_RECOVERED,
+    BACKUP_CODE_FAILED,
+    PASSWORD_CHANGED,
+    RECOVERY_PIN_CHANGED,
+    log_security_event,
+)
 
 from .auth import DeviceBasicAuthentication, IssuingCredentialsAuth, SessionTokenAuthentication
 from .const import (
@@ -324,6 +332,7 @@ def change_password(request):
         return JsonResponse({"error": "Password is not complex enough"}, status=400)
     user.set_password(password)
     user.save()
+    log_security_event(PASSWORD_CHANGED, logging.INFO, user_id=user.pk)
     return HttpResponse()
 
 
@@ -373,6 +382,7 @@ def set_recovery_pin(request):
     recovery_pin = data["recovery_pin"]
     user.set_recovery_pin(recovery_pin)
     user.save()
+    log_security_event(RECOVERY_PIN_CHANGED, logging.INFO, user_id=user.pk)
     return HttpResponse()
 
 
@@ -407,16 +417,21 @@ def user_payment_profile(user):
 
 def _verify_backup_code(user, backup_code):
     if user.is_locked:
+        log_security_event(BACKUP_CODE_FAILED, user_id=user.pk, reason="account_locked")
         raise AccountLockedError()
 
     if user.check_recovery_pin(backup_code):
         return
 
     user.add_failed_backup_code_attempt()
+    log_security_event(
+        BACKUP_CODE_FAILED, user_id=user.pk, reason="incorrect", attempts_left=user.backup_code_attempts_left
+    )
 
     if user.backup_code_attempts_left == 0:
         user.is_locked = True
         user.save()
+        log_security_event(ACCOUNT_LOCKED, user_id=user.pk)
         raise AccountLockedError()
 
     raise IncorrectBackupCodeError(user.backup_code_attempts_left)
@@ -477,7 +492,8 @@ def _complete_recovery_for_user(user, session):
             value = getattr(user, field)
             response_data[key] = value.isoformat() if isinstance(value, date) else value
 
-        return response_data
+    log_security_event(ACCOUNT_RECOVERED, logging.INFO, user_id=user.pk)
+    return response_data
 
 
 def _verify_recovery_email_otp(session, user, otp):
