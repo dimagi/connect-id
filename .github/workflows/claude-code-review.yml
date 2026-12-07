@@ -230,7 +230,7 @@ jobs:
       # `gh pr review` are not granted at all.
       - name: Run Claude Code Review
         id: claude
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           # The plugin's first step stops on a draft PR. A draft only gets here with
           # the `review-draft` label, so that one check is overridden; its other
