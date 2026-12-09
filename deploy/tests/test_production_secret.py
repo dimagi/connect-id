@@ -22,44 +22,22 @@ PEM = "-----BEGIN TEST KEY-----\nAAAA\nBBBB\n-----END TEST KEY-----\n"
 PEM_ESCAPED = PEM.replace("\n", "\\n")  # as in an env file
 CREDENTIALS = {"type": "service_account", "private_key": PEM, "client_email": "a@b.c"}
 
-# Env vars the app reads that production leaves at their settings.py default, or that only seed a django-constance
-# setting (docs/runtime-config.md). Everything else the app reads must be in env.clear or config/secrets.yml.
-NOT_DEPLOYED = {
-    "AWS_DEFAULT_REGION",
-    "AWS_S3_MESSAGE_ATTACHMENTS_BUCKET_NAME",
-    "AWS_S3_PHOTO_BUCKET_NAME",
-    "AXES_ENABLED",
-    "CELERY_TASK_ALWAYS_EAGER",
-    "CELERY_TASK_EAGER_PROPAGATES",
-    "CONNECT_DISABLED",
-    "DEBUG",
-    "DEFAULT_FILE_STORAGE_BACKEND",
-    "EMAIL_OTP_VALIDITY_SECONDS",
-    "FCM_HTTP_TIMEOUT_SECONDS",
-    "NUM_PROXIES",
-    "PLAYSTORE_INTEGRITY_DISABLED",
-    "RATE_LIMIT_REDIS_URL",
-    "REFRESH_TOKEN_EXPIRE_SECONDS",
-    "REQUEST_LOG_LEVEL",
-    "SENTRY_ENVIRONMENT",
-    "SENTRY_TRACES_SAMPLE_RATE",
-    "SMS_DEFAULT_VENDOR",
-    "WEB_CONCURRENCY",
-    # django-constance seeds
-    "BLACKLISTED_COUNTRY_CODES",
-    "OTP_USER_DAILY_LIMIT",
-    "OTP_USER_HOURLY_LIMIT",
-    "PHONE_COUNTRY_DAILY_LIMIT",
-    "PHONE_COUNTRY_HOURLY_LIMIT",
-    "RATE_LIMIT_WARN_FRACTION",
-    "SMS_NUMBER_DAILY_LIMIT",
-    "SMS_NUMBER_HOURLY_LIMIT",
-    "SMS_SUPPORTED_COUNTRY_CODES",
-}
-
 
 def deploy_config():
     return yaml.safe_load((DEPLOY_DIR / "config" / "deploy.yml").read_text())
+
+
+def plain_config():
+    """config/env.yml: the plain config Kamal gives every role (env.clear)."""
+    return yaml.safe_load((DEPLOY_DIR / "config" / "env.yml").read_text())
+
+
+def not_deployed():
+    """config/not_deployed.yml: env vars production leaves at their settings.py default."""
+    groups = yaml.safe_load((DEPLOY_DIR / "config" / "not_deployed.yml").read_text())
+    names = [name for group in groups.values() for name in group]
+    assert len(names) == len(set(names)), "a name is listed twice in config/not_deployed.yml"
+    return set(names)
 
 
 # --- the env file parser follows Docker ------------------------------------------------------------------------------
@@ -151,6 +129,8 @@ def test_plain_values_have_no_newline():
         ("plain", "back\\slash", "backslash"),
         ("plain", "two\nlines", "control character"),
         ("plain", "tab\there", "control character"),
+        ("multiline", "", "is empty"),
+        ("multiline", " \n", "is empty"),  # a blank line pasted into the console
         ("multiline", PEM_ESCAPED, "literal '\\n'"),  # pasted into the console as in an env file
         ("json", json.dumps(CREDENTIALS), "literal backslashes"),  # the JSON file pasted as is
         ("json", "not json", "not valid JSON"),
@@ -204,8 +184,13 @@ def test_env_secret_is_read_from_secrets_yml():
     assert deploy_config()["env"]["secret"] == '<%= YAML.load_file("config/secrets.yml").keys.inspect %>'
 
 
+def test_env_clear_is_read_from_env_yml():
+    # Rendered by Kamal's ERB; kamal_roundtrip.py checks the result with Kamal itself
+    assert deploy_config()["env"]["clear"] == '<%= YAML.load_file("config/env.yml").to_json %>'
+
+
 def test_env_clear_is_plain_config_only():
-    clear = deploy_config()["env"]["clear"]
+    clear = plain_config()
     assert isinstance(clear, dict)
     assert not set(clear) & set(ps.load_secrets()), "a key can't be both clear and secret"
     for key, value in clear.items():
@@ -224,12 +209,12 @@ def test_every_env_var_the_app_reads_is_deployed_or_left_out_on_purpose():
     for script in (REPO_DIR / "docker").iterdir():
         read |= set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", script.read_text()))
     assert "SECRET_KEY" in read and "WEB_CONCURRENCY" in read  # the patterns still find things
-    deployed = set(deploy_config()["env"]["clear"]) | set(ps.load_secrets())
-    assert read - deployed - NOT_DEPLOYED == set(), (
-        "add these to env.clear in deploy/config/deploy.yml or to deploy/config/secrets.yml, "
-        "or to NOT_DEPLOYED here if production keeps the default"
+    deployed = set(plain_config()) | set(ps.load_secrets())
+    assert read - deployed - not_deployed() == set(), (
+        "add these to deploy/config/env.yml (plain config) or deploy/config/secrets.yml, "
+        "or to deploy/config/not_deployed.yml if production keeps the settings.py default"
     )
-    assert NOT_DEPLOYED & deployed == set()
+    assert not_deployed() & deployed == set(), "listed in config/not_deployed.yml but deployed too"
 
 
 def test_multiline_secrets_are_read_as_multiline():
@@ -333,6 +318,7 @@ def test_set_creates_then_updates_without_printing_the_value(aws, stdin, capsys)
     assert ps.container_value(stored["OIDC_RSA_PRIVATE_KEY"]) == PEM_ESCAPED.removesuffix("\\n")
     out = capsys.readouterr()
     assert "sup3r" not in out.out + out.err and "AAAA" not in out.out + out.err
+    assert "gh workflow run deploy.yml --ref main" in out.out
 
 
 def test_set_prompts_without_echo_on_a_terminal(aws, monkeypatch):

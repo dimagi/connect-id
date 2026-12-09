@@ -274,6 +274,8 @@ def _plain_problem(seen):
 
 
 def _multiline_problem(seen):
+    if not seen.replace("\\n", "").strip():  # Kamal's env file writes a newline as \n
+        return "is empty, which a multiline secret can't be"
     if "\\\\" in seen:
         return "has a literal '\\n' (store it with `set`, not by hand)"
     return None
@@ -355,6 +357,8 @@ def write_secret(args, stored, version):
 # ---------------------------------------------------------------------------------------------------------------------
 # Commands
 
+SHIP_NOW = "It goes out with the next deploy. To ship it now: gh workflow run deploy.yml --ref main"
+
 
 def cmd_list(args):
     secrets = load_secrets()
@@ -397,6 +401,7 @@ def cmd_set(args):
     current, version = fetch_secret(args)
     arn = write_secret(args, {**current, args.name: encoded}, version)
     print(f"set {args.name} in {arn}")
+    print(SHIP_NOW)
     return 0
 
 
@@ -461,6 +466,7 @@ def cmd_import(args):
         return 1
     arn = write_secret(args, {**current, **updates}, version)
     print(f"wrote {len(updates)} keys to {arn}")
+    print(SHIP_NOW)
     return 0
 
 
