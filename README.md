@@ -164,5 +164,11 @@ backslashes: `set`, `import` and `check` refuse anything else.
 Before every deploy the pre-deploy hook (`deploy/.kamal/hooks/pre-deploy`) runs `check` and stops the deploy, before
 any container changes, if a key is missing or a value would not arrive as intended (e.g. a `$` added in the console).
 
+The same hook then runs the migrations, once per deploy: `manage.py migrate` in a one-off container from the new
+image on the primary web host. If they fail, the deploy stops and the running release keeps serving requests. The web
+containers run the image's default command, `/start`, which does not migrate. `kamal redeploy` and `kamal rollback`
+also run the hook, and `kamal deploy --skip-hooks` skips it, so that deploy runs no migrations. A rollback runs the
+older image's migrations, which are already applied, so it changes nothing: rollbacks never reverse migrations.
+
 The deploy role (`github_deploy`) can read this one secret (`secretsmanager:GetSecretValue`) and call
 `secretsmanager:BatchGetSecretValue`, which Kamal uses. Writing it takes your own AWS access.

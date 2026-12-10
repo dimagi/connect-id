@@ -228,7 +228,7 @@ jobs:
           working-directory: ./deploy
           bundler-cache: true
 
-      # The pre-deploy hook (deploy/.kamal/hooks/pre-deploy) checks the app's secrets with uv
+      # The pre-deploy hook (deploy/.kamal/hooks/pre-deploy) checks the app's secrets with uv, then runs the migrations
       - name: Install uv
         if: steps.recheck.outputs.go == 'true'
         uses: astral-sh/setup-uv@v7
