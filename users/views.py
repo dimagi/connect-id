@@ -177,8 +177,8 @@ def test(request):
     return HttpResponse("pong")
 
 
-def _validated_otp_request(request) -> tuple[dict | None, JsonResponse | None]:
-    """The request body checked by PhoneOtpRequestSerializer, or None and the 400 response refusing it."""
+def _requested_otp_channel(request) -> tuple[DeliveryChannel | None, JsonResponse | None]:
+    """The channel the app asked to send the OTP by, or None and the response refusing the request."""
     try:
         data = request.data
     except (ParseError, UnsupportedMediaType):
@@ -186,12 +186,7 @@ def _validated_otp_request(request) -> tuple[dict | None, JsonResponse | None]:
     serializer = PhoneOtpRequestSerializer(data=data)
     if not serializer.is_valid():
         return None, JsonResponse({"error_code": ErrorCodes.INVALID_DATA}, status=400)
-    return serializer.validated_data, None
-
-
-def _requested_otp_channel(data: dict) -> tuple[DeliveryChannel | None, JsonResponse | None]:
-    """The channel to send the OTP by, from the validated request, or None and the response refusing it."""
-    channel = data["channel"]
+    channel = serializer.validated_data["channel"]
     # The app asks for WhatsApp only while the switch is on, so it was turned off after the app read it.
     if channel == DeliveryChannel.WHATSAPP and not switch_is_active(WHATSAPP_OTP):
         return None, JsonResponse({"error_code": ErrorCodes.WHATSAPP_SEND_FAILED}, status=422)
@@ -206,10 +201,7 @@ def _whatsapp_unavailable(reason: str) -> JsonResponse:
 
 @api_view(["POST"])
 def validate_phone(request):
-    data, refusal = _validated_otp_request(request)
-    if refusal:
-        return refusal
-    channel, refusal = _requested_otp_channel(data)
+    channel, refusal = _requested_otp_channel(request)
     if refusal:
         return refusal
     user = request.user
@@ -947,10 +939,7 @@ def check_user_similarity(request):
 @api_view(["POST"])
 @authentication_classes([SessionTokenAuthentication])
 def send_session_otp(request):
-    data, refusal = _validated_otp_request(request)
-    if refusal:
-        return refusal
-    channel, refusal = _requested_otp_channel(data)
+    channel, refusal = _requested_otp_channel(request)
     if refusal:
         return refusal
     otp_device, _ = SessionPhoneDevice.objects.get_or_create(
