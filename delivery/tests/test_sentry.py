@@ -69,6 +69,15 @@ def test_failed_sms_send_events_leave_out_the_code(sentry_events):
     _assert_code_filtered_and_number_kept(sentry_events)
 
 
+def test_failed_whatsapp_send_events_leave_out_the_code(sentry_events, whatsapp_settings, meta_api, meta_reply):
+    """The code is in Meta's payload as well as in the code variable."""
+    meta_api.return_value = meta_reply(status_code=400, body={"error": {"message": "no", "code": 131048}})
+
+    _send_and_report(DeliveryChannel.WHATSAPP)
+
+    _assert_code_filtered_and_number_kept(sentry_events)
+
+
 def test_codes_are_filtered_only_in_the_request_that_sent_them():
     with sentry_sdk.isolation_scope():
         keep_out_of_sentry(CODE)

@@ -202,3 +202,109 @@ def test_failed_send_is_logged_without_the_number_or_the_vendor_message(get_vend
     assert failure.getMessage() == "OTP to +265 …567 by sms failed: SendError vendor_error_code=21211"
     assert "991234567" not in caplog.text
     assert "is invalid" not in caplog.text
+
+
+class TestWhatsApp:
+    """WhatsApp makes the same checks and raises the same errors as SMS; only the send differs."""
+
+    TO = to_python("+265991234567")
+
+    def _send(self, to=None):
+        return DeliveryChannel.WHATSAPP.send_otp(to=to or self.TO, code="482915")
+
+    def test_sends_the_code(self, whatsapp_settings, meta_api):
+        assert self._send().vendor_message_id == "wamid.1"
+        assert meta_api.call_args.kwargs["json"]["template"]["components"][0]["parameters"][0]["text"] == "482915"
+
+    def test_test_numbers_are_skipped(self, whatsapp_settings, meta_api):
+        result = self._send(to_python(TEST_NUMBER_PREFIX + "1234567"))
+
+        assert result == SendResult(vendor=None, vendor_message_id=None, skipped=True)
+        meta_api.assert_not_called()
+
+    def test_unconfigured_raises_without_sending_or_counting(self, settings, meta_api, config, caplog):
+        settings.WHATSAPP_CONFIGURED = False
+        config.SMS_NUMBER_HOURLY_LIMIT = 1
+
+        with pytest.raises(SendError):
+            self._send()
+
+        meta_api.assert_not_called()
+        assert "OTP by whatsapp requested, but its settings are missing" in caplog.text
+        with mock.patch("sms.get_vendor"):
+            _send(self.TO)  # the number limit is untouched
+
+    def test_unsupported_country_is_not_sent(self, whatsapp_settings, meta_api, config):
+        config.SMS_SUPPORTED_COUNTRY_CODES = "258"
+
+        with pytest.raises(CountryNotSupportedError):
+            self._send()
+
+        meta_api.assert_not_called()
+
+    def test_number_limit_is_shared_with_sms(self, whatsapp_settings, meta_api, get_vendor, config):
+        config.SMS_NUMBER_HOURLY_LIMIT = 1
+        _send(self.TO)
+
+        with pytest.raises(SendRateLimitedError):
+            self._send()
+
+        meta_api.assert_not_called()
+
+    def test_number_limit_blocks_are_logged_with_the_channel(self, whatsapp_settings, meta_api, config, caplog):
+        config.SMS_NUMBER_HOURLY_LIMIT = 0
+
+        with pytest.raises(SendRateLimitedError):
+            self._send()
+
+        assert "rate_limit_blocked scope=whatsapp kind=number" in caplog.text
+
+    def test_country_limit_is_counted_apart_from_sms(self, whatsapp_settings, meta_api, get_vendor, config):
+        config.PHONE_COUNTRY_HOURLY_LIMIT = 1
+        _send(to_python("+265991111111"))
+
+        self._send()
+        with pytest.raises(CountryRateLimitedError):
+            self._send(to_python("+265992222222"))
+
+        assert meta_api.call_count == 1
+
+    def test_country_limit_leaves_the_number_limit_for_sms(self, whatsapp_settings, meta_api, get_vendor, config):
+        config.PHONE_COUNTRY_HOURLY_LIMIT = 1
+        config.SMS_NUMBER_HOURLY_LIMIT = 1
+        self._send(to_python("+265991111111"))
+        for _ in range(3):
+            with pytest.raises(CountryRateLimitedError):
+                self._send()
+
+        _send(self.TO)
+
+        get_vendor.return_value.send.assert_called_once()
+
+    @pytest.mark.parametrize("failure", ["rejected", "unexpected"])
+    def test_failed_send_takes_back_the_counts(self, whatsapp_settings, meta_api, meta_reply, config, failure):
+        config.SMS_NUMBER_HOURLY_LIMIT = 1
+        config.PHONE_COUNTRY_HOURLY_LIMIT = 1
+        if failure == "rejected":
+            meta_api.return_value = meta_reply(status_code=400, body={"error": {"message": "no", "code": 131048}})
+            expected = SendError
+        else:
+            meta_api.side_effect = RuntimeError("unexpected")
+            expected = RuntimeError
+        with pytest.raises(expected):
+            self._send()
+
+        meta_api.side_effect = None
+        meta_api.return_value = meta_reply(body={"messages": [{"id": "wamid.2"}]})
+        assert self._send().vendor_message_id == "wamid.2"
+
+    def test_failure_is_logged_with_metas_code_and_without_the_number(
+        self, whatsapp_settings, meta_api, meta_reply, caplog
+    ):
+        meta_api.return_value = meta_reply(status_code=400, body={"error": {"message": "no", "code": 131048}})
+
+        with pytest.raises(SendError):
+            self._send()
+
+        assert "OTP to +265 …567 by whatsapp failed: SendError vendor_error_code=131048" in caplog.text
+        assert "991234567" not in caplog.text
