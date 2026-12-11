@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from delivery.channels import DeliveryChannel
+
 from .models import UserCredential
 
 
@@ -32,3 +34,19 @@ class UserCredentialSerializer(serializers.ModelSerializer):
             "type",
             "slug",
         ]
+
+
+class PhoneOtpRequestSerializer(serializers.Serializer):
+    """The body of send_session_otp and validate_phone. Every field is optional; the app may send no body."""
+
+    channel = serializers.ChoiceField(
+        choices=list(DeliveryChannel),
+        required=False,
+        default=DeliveryChannel.SMS,
+        allow_null=True,
+        allow_blank=True,
+    )
+
+    def validate_channel(self, value):
+        # The app may send null or "" for "not chosen".
+        return value or DeliveryChannel.SMS

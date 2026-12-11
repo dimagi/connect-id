@@ -25,11 +25,14 @@ from oauth2_provider.contrib.rest_framework import OAuth2Authentication
 from oauth2_provider.views.mixins import ClientProtectedResourceMixin
 from phonenumber_field.phonenumber import to_python
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.exceptions import ParseError, UnsupportedMediaType
 from rest_framework.views import APIView
 from waffle import switch_is_active
 from waffle.decorators import waffle_switch
 
-from flags.const import EMAIL_OTP_VERIFICATION
+from delivery.base import SendError
+from delivery.channels import DeliveryChannel
+from flags.const import EMAIL_OTP_VERIFICATION, WHATSAPP_OTP
 from flags.utils import get_user_toggles
 from messaging.tasks import send_bulk_notification_task
 from services.ai.ocs import OpenChatStudio
@@ -81,7 +84,7 @@ from .models import (
     UserEmailOTPDevice,
     UserKey,
 )
-from .serializers import UserCredentialSerializer
+from .serializers import PhoneOtpRequestSerializer, UserCredentialSerializer
 from .services import upload_photo_to_s3
 from .tasks import push_profile_to_connect
 
@@ -174,17 +177,57 @@ def test(request):
     return HttpResponse("pong")
 
 
+def _validated_otp_request(request) -> tuple[dict | None, JsonResponse | None]:
+    """The request body checked by PhoneOtpRequestSerializer, or None and the 400 response refusing it."""
+    try:
+        data = request.data
+    except (ParseError, UnsupportedMediaType):
+        return None, JsonResponse({"error_code": ErrorCodes.INVALID_DATA}, status=400)
+    serializer = PhoneOtpRequestSerializer(data=data)
+    if not serializer.is_valid():
+        return None, JsonResponse({"error_code": ErrorCodes.INVALID_DATA}, status=400)
+    return serializer.validated_data, None
+
+
+def _requested_otp_channel(data: dict) -> tuple[DeliveryChannel | None, JsonResponse | None]:
+    """The channel to send the OTP by, from the validated request, or None and the response refusing it."""
+    channel = data["channel"]
+    # The app asks for WhatsApp only while the switch is on, so it was turned off after the app read it.
+    if channel == DeliveryChannel.WHATSAPP and not switch_is_active(WHATSAPP_OTP):
+        return None, JsonResponse({"error_code": ErrorCodes.WHATSAPP_SEND_FAILED}, status=422)
+    return channel, None
+
+
+def _whatsapp_unavailable(reason: str) -> JsonResponse:
+    """WhatsApp couldn't send the code. The app offers SMS instead; ConnectID never switches by itself."""
+    logger.warning("WhatsApp OTP not sent: %s", reason)
+    return JsonResponse({"error_code": ErrorCodes.WHATSAPP_UNAVAILABLE}, status=503)
+
+
 @api_view(["POST"])
 def validate_phone(request):
+    data, refusal = _validated_otp_request(request)
+    if refusal:
+        return refusal
+    channel, refusal = _requested_otp_channel(data)
+    if refusal:
+        return refusal
     user = request.user
     otp_device, _ = PhoneDevice.objects.get_or_create(phone_number=user.phone_number, user=user)
     try:
-        otp_device.generate_challenge(suppress_rate_limit=False)
+        otp_device.generate_challenge(suppress_rate_limit=False, channel=channel)
     except RateLimitedError as e:
+        if e.by_country and channel == DeliveryChannel.WHATSAPP:
+            # SMS has its own country limit, so the app should offer it rather than wait.
+            return _whatsapp_unavailable("country limit reached")
         return JsonResponse(
             {"error_code": ErrorCodes.RATE_LIMITED, "retry_after_seconds": e.retry_after_seconds}, status=429
         )
-    return HttpResponse()
+    except SendError as e:
+        if channel != DeliveryChannel.WHATSAPP:
+            raise
+        return _whatsapp_unavailable(f"vendor_error_code={e.vendor_error_code}")
+    return JsonResponse({"channel": channel})
 
 
 @api_view(["POST"])
@@ -904,18 +947,31 @@ def check_user_similarity(request):
 @api_view(["POST"])
 @authentication_classes([SessionTokenAuthentication])
 def send_session_otp(request):
+    data, refusal = _validated_otp_request(request)
+    if refusal:
+        return refusal
+    channel, refusal = _requested_otp_channel(data)
+    if refusal:
+        return refusal
     otp_device, _ = SessionPhoneDevice.objects.get_or_create(
         phone_number=request.auth.phone_number, session=request.auth
     )
     try:
-        otp_device.generate_challenge()
+        otp_device.generate_challenge(channel=channel)
     except RateLimitedError as e:
+        if e.by_country and channel == DeliveryChannel.WHATSAPP:
+            # SMS has its own country limit, so the app should offer it rather than wait.
+            return _whatsapp_unavailable("country limit reached")
         logger.warning("Rate limit hit for session OTP request")
         return JsonResponse(
             {"error_code": ErrorCodes.RATE_LIMITED, "retry_after_seconds": e.retry_after_seconds}, status=429
         )
+    except SendError as e:
+        if channel != DeliveryChannel.WHATSAPP:
+            raise
+        return _whatsapp_unavailable(f"vendor_error_code={e.vendor_error_code}")
 
-    return HttpResponse()
+    return JsonResponse({"channel": channel})
 
 
 @api_view(["POST"])

@@ -22,7 +22,7 @@ from kombu.exceptions import OperationalError as KombuOperationalError
 from oauth2_provider.generators import generate_client_id, generate_client_secret
 from phonenumber_field.modelfields import PhoneNumberField
 
-from delivery.base import CountryNotSupportedError, SendRateLimitedError
+from delivery.base import CountryNotSupportedError, CountryRateLimitedError, SendRateLimitedError
 from delivery.channels import DeliveryChannel, otp_sms_body
 from sms.limits import hit_user_otp_limit, release_user_otp_limit
 from users.exceptions import RateLimitedError, RecoveryPinNotSetError, UnsupportedCountryError
@@ -237,21 +237,21 @@ class BaseOTPDevice(SideChannelDevice):
         account = ConnectUser.objects.filter(phone_number=session.phone_number, is_active=True)
         return account.values_list("pk", flat=True).first()
 
-    def _send_otp(self):
+    def _send_otp(self, **send_options):
         raise NotImplementedError
 
     # The fields _reserve_send() may change, and _undo_reservation() puts back.
     _SEND_STATE_FIELDS = ("otp_last_sent", "attempts", "token", "valid_until", "failed_verifications")
 
-    def _attempt_send(self, valid_secs):
-        """Send the code, making a new one if needed.
+    def _attempt_send(self, valid_secs, **send_options):
+        """Send the code, making a new one if needed. `send_options` are passed on to _send_otp().
 
-        The send is reserved under the row lock, then made after the lock is released, so a slow SMS vendor
-        doesn't hold the lock. If the send fails, the reservation is undone.
+        The send is reserved under the row lock, then made after the lock is released, so a slow SMS or
+        WhatsApp vendor doesn't hold the lock. If the send fails, the reservation is undone.
         """
         before = self._reserve_send(valid_secs)
         try:
-            self._send_otp()
+            self._send_otp(**send_options)
         except Exception:
             self._undo_reservation(before)
             raise
@@ -343,26 +343,26 @@ class BasePhoneDevice(BaseOTPDevice):
     def otp_message(self):
         return otp_sms_body(self.token)
 
-    def _send_otp(self):
+    def _send_otp(self, channel=DeliveryChannel.SMS):
         # Session devices have no user until the account is known; their number and country caps still apply.
         if self.user_id:
             exceeded = hit_user_otp_limit(self.user_id)
             if exceeded:
                 raise RateLimitedError(exceeded.retry_after_seconds)
         try:
-            DeliveryChannel.SMS.send_otp(to=self.phone_number, code=self.token)
+            channel.send_otp(to=self.phone_number, code=self.token)
         except Exception as e:
             if self.user_id:
                 # Nothing was sent, so it shouldn't count against the user.
                 release_user_otp_limit(self.user_id)
             if isinstance(e, SendRateLimitedError):
-                raise RateLimitedError(e.retry_after_seconds) from e
+                raise RateLimitedError(e.retry_after_seconds, by_country=isinstance(e, CountryRateLimitedError)) from e
             if isinstance(e, CountryNotSupportedError):
                 raise UnsupportedCountryError() from e
             raise
 
-    def generate_challenge(self):
-        self._attempt_send(valid_secs=1800)
+    def generate_challenge(self, channel=DeliveryChannel.SMS):
+        self._attempt_send(valid_secs=1800, channel=channel)
         return self.otp_message
 
 
@@ -372,10 +372,10 @@ class PhoneDevice(BasePhoneDevice):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["phone_number", "user"], name="phone_number_user")]
 
-    def generate_challenge(self, suppress_rate_limit=True):
+    def generate_challenge(self, suppress_rate_limit=True, channel=DeliveryChannel.SMS):
         """Callers that cannot report a wait leave suppress_rate_limit on, making a rate limit a no-op."""
         try:
-            return super().generate_challenge()
+            return super().generate_challenge(channel=channel)
         except RateLimitedError as e:
             if not suppress_rate_limit:
                 raise
