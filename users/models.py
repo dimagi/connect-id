@@ -257,7 +257,22 @@ class BaseOTPDevice(SideChannelDevice):
             raise
 
     def _reserve_send(self, valid_secs) -> dict:
-        """Pass the resend gate and record the send, or raise RateLimitedError. Returns the state before."""
+        """Check the resend cooldown and record a send, before the code actually goes out.
+
+        Under a lock on this device's row it:
+        - makes a new code if the current one is close to expiry, clearing the counters unless the
+          code was burned by too many wrong guesses (a burned code keeps its longer cooldown);
+        - raises RateLimitedError if the cooldown since the last send hasn't passed;
+        - otherwise sets `otp_last_sent`, counts the attempt and saves.
+
+        Why: the cooldown is what stops a caller from sending code after code. Without the lock, two
+        requests arriving together would both read the old `otp_last_sent`, both pass the check, and
+        both send. Reserving first and sending later (in _attempt_send) means the lock is held only for
+        this quick check, not for the slow SMS or WhatsApp call.
+
+        Returns the fields as they were before, so _undo_reservation() can put them back if the send
+        fails. That way a failed send neither starts a cooldown nor replaces the code the user has.
+        """
         with transaction.atomic():
             # Lock this device's row and read its persisted state under the lock,
             # so two concurrent generate_challenge() calls cannot both pass the
