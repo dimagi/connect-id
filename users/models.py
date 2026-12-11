@@ -240,17 +240,32 @@ class BaseOTPDevice(SideChannelDevice):
     def _send_otp(self):
         raise NotImplementedError
 
+    # The fields _reserve_send() may change, and _undo_reservation() puts back.
+    _SEND_STATE_FIELDS = ("otp_last_sent", "attempts", "token", "valid_until", "failed_verifications")
+
     def _attempt_send(self, valid_secs):
+        """Send the code, making a new one if needed.
+
+        The send is reserved under the row lock, then made after the lock is released, so a slow SMS vendor
+        doesn't hold the lock. If the send fails, the reservation is undone.
+        """
+        before = self._reserve_send(valid_secs)
+        try:
+            self._send_otp()
+        except Exception:
+            self._undo_reservation(before)
+            raise
+
+    def _reserve_send(self, valid_secs) -> dict:
+        """Pass the resend gate and record the send, or raise RateLimitedError. Returns the state before."""
         with transaction.atomic():
             # Lock this device's row and read its persisted state under the lock,
             # so two concurrent generate_challenge() calls cannot both pass the
             # resend gate.
             locked = self.__class__.objects.select_for_update().get(pk=self.pk)
-            self.otp_last_sent = locked.otp_last_sent
-            self.attempts = locked.attempts
-            self.token = locked.token
-            self.valid_until = locked.valid_until
-            self.failed_verifications = locked.failed_verifications
+            before = {field: getattr(locked, field) for field in self._SEND_STATE_FIELDS}
+            for field, value in before.items():
+                setattr(self, field, value)
             self.burned_tokens = locked.burned_tokens
             was_burned = False
             if self.is_otp_close_to_expiry:
@@ -262,10 +277,10 @@ class BaseOTPDevice(SideChannelDevice):
                 self.generate_token(valid_secs=valid_secs)
             cooldown = self._resend_cooldown(was_burned)
             if self.otp_last_sent is None or now() - self.otp_last_sent >= cooldown:
-                self._send_otp()
                 self.otp_last_sent = now()
                 self.attempts += 1
                 self.save()
+                return before
             else:
                 retry_after = self._seconds_left_in_cooldown(cooldown)
                 log_event(
@@ -280,6 +295,15 @@ class BaseOTPDevice(SideChannelDevice):
                     },
                 )
                 raise RateLimitedError(retry_after)
+
+    def _undo_reservation(self, before: dict):
+        """Put back the state from before a send that then failed, so it starts no cooldown and keeps the old code.
+
+        Only if no other send has been reserved since, which would have moved `otp_last_sent`.
+        """
+        self.__class__.objects.filter(pk=self.pk, otp_last_sent=self.otp_last_sent).update(**before)
+        for field, value in before.items():
+            setattr(self, field, value)
 
     def _resend_cooldown(self, was_burned):
         """How long to wait before the next code goes out.
