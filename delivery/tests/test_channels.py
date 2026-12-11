@@ -6,7 +6,13 @@ from unittest import mock
 import pytest
 from phonenumber_field.phonenumber import to_python
 
-from delivery.base import CountryNotSupportedError, CountryRateLimitedError, SendRateLimitedError, SendResult
+from delivery.base import (
+    CountryNotSupportedError,
+    CountryRateLimitedError,
+    SendError,
+    SendRateLimitedError,
+    SendResult,
+)
 from delivery.channels import DeliveryChannel
 from users.const import TEST_NUMBER_PREFIX
 
@@ -154,3 +160,15 @@ def test_country_block_leaves_the_number_limit(get_vendor, config):
     _send(to_python("+265991234567"))
 
     assert get_vendor.return_value.send.call_count == 2
+
+
+def test_failed_send_takes_back_the_number_and_country_counts(get_vendor, config):
+    config.SMS_NUMBER_HOURLY_LIMIT = 1
+    config.PHONE_COUNTRY_HOURLY_LIMIT = 1
+    to = to_python("+265991234567")
+    get_vendor.return_value.send.side_effect = SendError(vendor="twilio", message="account suspended")
+    with pytest.raises(SendError):
+        _send(to)
+
+    get_vendor.return_value.send.side_effect = None
+    assert _send(to).vendor_message_id == "SM123"

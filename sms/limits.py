@@ -35,6 +35,11 @@ def hit_country_limit(scope: str, number: PhoneNumber) -> Exceeded | None:
     )
 
 
+def release_country_limit(scope: str, number: PhoneNumber):
+    """Take back an event counted by hit_country_limit that was then not sent."""
+    release(key=_country_key(scope=scope, number=number), limits=_country_limits())
+
+
 def _country_key(scope: str, number: PhoneNumber) -> str:
     return f"{scope}:country:{number.country_code}"
 

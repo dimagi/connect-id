@@ -8,7 +8,14 @@ from phonenumber_field.phonenumber import PhoneNumber
 
 from delivery.base import CountryNotSupportedError, CountryRateLimitedError, SendRateLimitedError, SendResult
 from sms import send_sms
-from sms.limits import hit_country_limit, hit_number_limit, is_country_supported, mask, release_number_limit
+from sms.limits import (
+    hit_country_limit,
+    hit_number_limit,
+    is_country_supported,
+    mask,
+    release_country_limit,
+    release_number_limit,
+)
 from users.const import TEST_NUMBER_PREFIX
 
 logger = logging.getLogger(__name__)
@@ -25,7 +32,12 @@ class DeliveryChannel(StrEnum):
         if is_test_number(to):
             return SendResult(vendor=None, vendor_message_id=None, skipped=True)
         check_send_allowed(to=to, channel=self)
-        result = self._send(to=to, code=code)
+        try:
+            result = self._send(to=to, code=code)
+        except Exception:
+            # Nothing was sent, so it shouldn't count against the number or the country.
+            release_send(to=to, channel=self)
+            raise
         logger.info("OTP sent to %s by %s via %s, id %s", mask(to), self, result.vendor, result.vendor_message_id)
         return result
 
@@ -62,3 +74,9 @@ def check_send_allowed(to: PhoneNumber, channel: DeliveryChannel):
         # Nothing will be sent, so it mustn't use up the number limit the other channels share.
         release_number_limit(to)
         raise CountryRateLimitedError(exceeded.retry_after_seconds)
+
+
+def release_send(to: PhoneNumber, channel: DeliveryChannel):
+    """Take back the counts made by check_send_allowed for a message that was then not sent."""
+    release_number_limit(to)
+    release_country_limit(scope=channel, number=to)
