@@ -284,6 +284,13 @@ CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 
 
+def sentry_before_send(event, hint):
+    """Filter the one-time codes sent in this request out of the event. See delivery/sentry.py."""
+    from delivery.sentry import filter_codes
+
+    return filter_codes(event)
+
+
 def traces_sampler(sampling_context):
     path = sampling_context.get("wsgi_environ", {}).get("PATH_INFO", "")
     if path in UNSAMPLED_PATHS or path.startswith(UNSAMPLED_PATH_PREFIXES):
@@ -363,6 +370,7 @@ if SENTRY_DSN:
         integrations=integrations,
         environment=SENTRY_ENVIRONMENT,
         traces_sampler=traces_sampler,
+        before_send=sentry_before_send,
         data_collection=SENTRY_DATA_COLLECTION,
     )
 

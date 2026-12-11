@@ -7,6 +7,7 @@ from enum import StrEnum
 from phonenumber_field.phonenumber import PhoneNumber
 
 from delivery.base import CountryNotSupportedError, CountryRateLimitedError, SendRateLimitedError, SendResult
+from delivery.sentry import keep_out_of_sentry
 from sms import send_sms
 from sms.limits import (
     hit_country_limit,
@@ -31,12 +32,22 @@ class DeliveryChannel(StrEnum):
         SendRateLimitedError if it may not be sent, and the vendor's SendError if the vendor fails."""
         if is_test_number(to):
             return SendResult(vendor=None, vendor_message_id=None, skipped=True)
+        # From here on the code is in local variables, which Sentry attaches to the events of this request.
+        keep_out_of_sentry(code)
         check_send_allowed(to=to, channel=self)
         try:
             result = self._send(to=to, code=code)
-        except Exception:
+        except Exception as e:
             # Nothing was sent, so it shouldn't count against the number or the country.
             release_send(to=to, channel=self)
+            # Not the error's message: a vendor's can hold the full number.
+            logger.error(
+                "OTP to %s by %s failed: %s vendor_error_code=%s",
+                mask(to),
+                self,
+                type(e).__name__,
+                getattr(e, "vendor_error_code", None),
+            )
             raise
         logger.info("OTP sent to %s by %s via %s, id %s", mask(to), self, result.vendor, result.vendor_message_id)
         return result
