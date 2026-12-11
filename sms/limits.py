@@ -28,14 +28,22 @@ def hit_country_limit(scope: str, number: PhoneNumber) -> Exceeded | None:
     reported to Sentry, once per window each.
     """
     return hit(
-        f"{scope}:country:{number.country_code}",
-        [
-            _warned_limit(config.PHONE_COUNTRY_HOURLY_LIMIT, HOUR),
-            _warned_limit(config.PHONE_COUNTRY_DAILY_LIMIT, DAY),
-        ],
+        _country_key(scope=scope, number=number),
+        _country_limits(),
         log_fields={"scope": scope, "kind": "country", "country_code": number.country_code},
         report=True,
     )
+
+
+def _country_key(scope: str, number: PhoneNumber) -> str:
+    return f"{scope}:country:{number.country_code}"
+
+
+def _country_limits() -> list[Limit]:
+    return [
+        _warned_limit(config.PHONE_COUNTRY_HOURLY_LIMIT, HOUR),
+        _warned_limit(config.PHONE_COUNTRY_DAILY_LIMIT, DAY),
+    ]
 
 
 def _warned_limit(max_count: int, window_seconds: int) -> Limit:
@@ -67,17 +75,26 @@ def _user_otp_limits() -> list[Limit]:
     ]
 
 
-def hit_number_limit(number: PhoneNumber) -> Exceeded | None:
+def hit_number_limit(number: PhoneNumber, channel: str) -> Exceeded | None:
+    """Count one send to the number. Every channel shares the count; `channel` is only logged."""
     return hit(
-        f"sms:number:{number.as_e164}",
-        [
-            Limit(config.SMS_NUMBER_HOURLY_LIMIT, HOUR),
-            Limit(config.SMS_NUMBER_DAILY_LIMIT, DAY),
-        ],
+        _number_key(number),
+        _number_limits(),
         log_fields={
-            "scope": "sms",
+            "scope": channel,
             "kind": "number",
             "country_code": number.country_code,
             "number_ending": number.as_e164[-3:],
         },
     )
+
+
+def _number_key(number: PhoneNumber) -> str:
+    return f"sms:number:{number.as_e164}"
+
+
+def _number_limits() -> list[Limit]:
+    return [
+        Limit(config.SMS_NUMBER_HOURLY_LIMIT, HOUR),
+        Limit(config.SMS_NUMBER_DAILY_LIMIT, DAY),
+    ]
