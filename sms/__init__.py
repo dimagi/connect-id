@@ -3,17 +3,18 @@ import logging
 from django.conf import settings
 from phonenumber_field.phonenumber import PhoneNumber
 
-from sms.base import SendResult, SmsCountryNotSupportedError, SmsMessage, SmsRateLimitedError, SmsSendError
+from delivery.base import CountryNotSupportedError, SendError, SendRateLimitedError, SendResult
+from sms.base import SmsMessage
 from sms.limits import hit_country_limit, hit_number_limit, is_country_supported, mask
 from sms.registry import get_vendor
 from users.const import TEST_NUMBER_PREFIX
 
 __all__ = [
+    "CountryNotSupportedError",
+    "SendError",
+    "SendRateLimitedError",
     "SendResult",
-    "SmsCountryNotSupportedError",
     "SmsMessage",
-    "SmsRateLimitedError",
-    "SmsSendError",
     "send_sms",
 ]
 
@@ -26,11 +27,11 @@ def send_sms(to: PhoneNumber, body: str) -> SendResult:
 
     if not is_country_supported(to):
         logger.warning("SMS to %s blocked: country not supported", mask(to))
-        raise SmsCountryNotSupportedError(to.country_code)
+        raise CountryNotSupportedError(to.country_code)
 
     exceeded = hit_number_limit(to) or hit_country_limit("sms", to)
     if exceeded:
-        raise SmsRateLimitedError(exceeded.retry_after_seconds)
+        raise SendRateLimitedError(exceeded.retry_after_seconds)
 
     # in future work the vendor will be determined based on the country code
     result = get_vendor(settings.SMS_DEFAULT_VENDOR).send(SmsMessage(to=to, body=body))

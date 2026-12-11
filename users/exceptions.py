@@ -15,7 +15,7 @@ class RateLimitedError(Exception):
 
 
 class UnsupportedCountryError(APIException):
-    """An OTP could not be sent because SMS to the number's country is not supported."""
+    """An OTP could not be sent because sending to the number's country is not supported."""
 
     status_code = status.HTTP_403_FORBIDDEN
     default_detail = {"error_code": ErrorCodes.UNSUPPORTED_COUNTRY}

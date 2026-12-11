@@ -4,7 +4,8 @@ import pytest
 from phonenumber_field.phonenumber import to_python
 from twilio.base.exceptions import TwilioRestException
 
-from sms.base import SendResult, SmsMessage, SmsSendError
+from delivery.base import SendError, SendResult
+from sms.base import SmsMessage
 from sms.vendors.twilio import TwilioVendor
 
 
@@ -65,7 +66,7 @@ def test_send_wraps_twilio_error_with_its_code(vendor):
         status=400, uri="/Messages", msg="unsubscribed recipient", code=21610
     )
 
-    with pytest.raises(SmsSendError) as excinfo:
+    with pytest.raises(SendError) as excinfo:
         vendor.send(SmsMessage(to=to_python("+265991234567"), body="hi"))
 
     assert excinfo.value.vendor == "twilio"
@@ -80,7 +81,7 @@ def test_wraps_twilio_error_without_a_code(vendor):
         status=503, uri="/Messages", msg="Service Unavailable"
     )
 
-    with pytest.raises(SmsSendError) as excinfo:
+    with pytest.raises(SendError) as excinfo:
         vendor.send(SmsMessage(to=to_python("+265991234567"), body="hi"))
 
     assert excinfo.value.vendor_error_code is None

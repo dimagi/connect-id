@@ -22,7 +22,8 @@ from kombu.exceptions import OperationalError as KombuOperationalError
 from oauth2_provider.generators import generate_client_id, generate_client_secret
 from phonenumber_field.modelfields import PhoneNumberField
 
-from sms import SmsCountryNotSupportedError, SmsRateLimitedError, send_sms
+from delivery.base import CountryNotSupportedError, SendRateLimitedError
+from sms import send_sms
 from sms.limits import hit_user_otp_limit, release_user_otp_limit
 from users.exceptions import RateLimitedError, RecoveryPinNotSetError, UnsupportedCountryError
 from users.hashers import check_secret_password, make_secret_password
@@ -312,9 +313,9 @@ class BasePhoneDevice(BaseOTPDevice):
             if self.user_id:
                 # Nothing was sent, so it shouldn't count against the user.
                 release_user_otp_limit(self.user_id)
-            if isinstance(e, SmsRateLimitedError):
+            if isinstance(e, SendRateLimitedError):
                 raise RateLimitedError(e.retry_after_seconds) from e
-            if isinstance(e, SmsCountryNotSupportedError):
+            if isinstance(e, CountryNotSupportedError):
                 raise UnsupportedCountryError() from e
             raise
 
