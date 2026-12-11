@@ -53,3 +53,48 @@ class TestSendOutsideTheLock:
             _post(endpoint)
 
         assert endpoint["device"]().otp_last_sent is not None
+
+
+def _ready_to_resend(endpoint):
+    """Send a first code, then let its cooldown pass. The code stays valid, so the next send keeps it."""
+    _post(endpoint)
+    device = endpoint["device"]()
+    device.otp_last_sent = now() - timedelta(minutes=5)
+    device.save()
+    return device.token
+
+
+@pytest.mark.django_db
+class TestFailedSendAfterAVerify:
+    """A code checked while a send is in progress, before that send fails. Undoing the send must not undo the check."""
+
+    def test_a_used_code_stays_used(self, endpoint, send_sms):
+        code = _ready_to_resend(endpoint)
+
+        def verified_then_failed(**kwargs):
+            assert endpoint["device"]().verify_token(code)
+            raise SendError(vendor="twilio", message="account suspended")
+
+        send_sms.side_effect = verified_then_failed
+
+        with pytest.raises(SendError):
+            _post(endpoint)
+
+        device = endpoint["device"]()
+        assert device.token is None
+        assert not device.verify_token(code)
+
+    def test_wrong_guesses_are_still_counted(self, endpoint, send_sms):
+        _ready_to_resend(endpoint)
+
+        def guessed_then_failed(**kwargs):
+            assert not endpoint["device"]().verify_token("000000")
+            raise SendError(vendor="twilio", message="account suspended")
+
+        send_sms.side_effect = guessed_then_failed
+
+        with pytest.raises(SendError):
+            _post(endpoint)
+
+        assert endpoint["device"]().failed_verifications == 1
+

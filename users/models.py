@@ -314,9 +314,12 @@ class BaseOTPDevice(SideChannelDevice):
     def _undo_reservation(self, before: dict):
         """Put back the state from before a send that then failed, so it starts no cooldown and keeps the old code.
 
-        Only if no other send has been reserved since, which would have moved `otp_last_sent`.
+        Only if the row still holds what the reservation saved. If anything has changed since (another send was
+        reserved, or the code was verified or guessed at), the row is left alone: undoing it would wipe out that
+        change, e.g. bring back a code that was used or burned.
         """
-        self.__class__.objects.filter(pk=self.pk, otp_last_sent=self.otp_last_sent).update(**before)
+        reserved = {field: getattr(self, field) for field in self._SEND_STATE_FIELDS}
+        self.__class__.objects.filter(pk=self.pk, **reserved).update(**before)
         for field, value in before.items():
             setattr(self, field, value)
 
