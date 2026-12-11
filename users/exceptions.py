@@ -9,8 +9,10 @@ class RecoveryPinNotSetError(Exception):
 
 
 class RateLimitedError(Exception):
-    def __init__(self, retry_after_seconds):
+    def __init__(self, retry_after_seconds, by_country=False):
         self.retry_after_seconds = retry_after_seconds
+        # The channel's limit for the number's country: another channel may still send.
+        self.by_country = by_country
         super().__init__(f"Rate limited. Retry after {retry_after_seconds} seconds.")
 
 
