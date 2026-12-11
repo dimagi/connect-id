@@ -34,10 +34,12 @@ Every ConnectID code goes through `BaseOTPDevice` in `users/models.py`, which bu
 
 **Sending** (`generate_challenge()` → `_attempt_send()`):
 
-1. Locks the device row.
+1. Locks the device row (`_reserve_send()`).
 2. Makes a new code only if there is none or the current one expires within 5 minutes. Otherwise it re-sends the same code.
 3. Applies a resend cooldown of 2<sup>attempts</sup> minutes (2, 4, 8, …). If the cooldown has not passed it raises `RateLimitedError`.
-4. Sends the code. Phone devices call `send_sms()` (`sms/__init__.py`), which picks a vendor from `SMS_VENDORS` (`sms/registry.py`): Twilio in production, console output locally. Email devices call `send_email_otp_message()` (`users/email_utils.py`).
+4. Records the send (`otp_last_sent`, `attempts`) and releases the lock, so a slow vendor doesn't hold it.
+5. Sends the code. Phone devices call `DeliveryChannel.SMS.send_otp()` (`delivery/channels.py`), which checks the country and the rate limits, then calls `send_sms()` (`sms/__init__.py`). That picks a vendor from `SMS_VENDORS` (`sms/registry.py`): Twilio in production, console output locally. Email devices call `send_email_otp_message()` (`users/email_utils.py`).
+6. If the send fails, puts back the fields from before step 2 (`_undo_reservation()`), so the failure starts no cooldown and the user keeps their old code. This is skipped if the row has changed since step 4 (another send, or the code was verified or guessed at), so that change is not lost.
 
 SMS codes are valid for 30 minutes. Email codes are valid for `EMAIL_OTP_VALIDITY_SECONDS` (default 1800).
 
