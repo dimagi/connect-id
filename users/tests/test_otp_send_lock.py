@@ -1,13 +1,17 @@
 """The OTP send is reserved under the device's row lock and made after it is released, so a slow vendor doesn't
 hold the lock. A failed send is undone."""
 
+import threading
 from datetime import timedelta
+from smtplib import SMTPException
 from unittest import mock
 
 import pytest
+from django.db import DatabaseError, connection, transaction
 from django.utils.timezone import now
 
 from delivery.base import SendError
+from users.factories import UserEmailOTPDeviceFactory
 
 
 def _post(endpoint):
@@ -40,11 +44,12 @@ class TestSendOutsideTheLock:
 
     def test_failed_send_keeps_a_newer_reservation(self, endpoint, send_sms):
         """If another send was reserved meanwhile, undoing this one must not wipe it out."""
+        newer = {}
 
         def newer_send_reserved(**kwargs):
-            type(endpoint["device"]()).objects.filter(pk=endpoint["device"]().pk).update(
-                otp_last_sent=now() + timedelta(seconds=1)
-            )
+            device = endpoint["device"]()
+            newer.update(otp_last_sent=now() + timedelta(seconds=1), token=device.token, attempts=device.attempts + 1)
+            type(device).objects.filter(pk=device.pk).update(**newer)
             raise RuntimeError("vendor down")
 
         send_sms.side_effect = newer_send_reserved
@@ -52,7 +57,8 @@ class TestSendOutsideTheLock:
         with pytest.raises(RuntimeError):
             _post(endpoint)
 
-        assert endpoint["device"]().otp_last_sent is not None
+        device = endpoint["device"]()
+        assert {field: getattr(device, field) for field in newer} == newer
 
 
 def _ready_to_resend(endpoint):
@@ -98,3 +104,52 @@ class TestFailedSendAfterAVerify:
 
         assert endpoint["device"]().failed_verifications == 1
 
+
+@pytest.mark.django_db(transaction=True)
+def test_the_row_lock_is_released_before_the_vendor_is_called(endpoint, send_sms):
+    """Another connection can lock the device's row while the vendor is being called."""
+    errors = []
+
+    def lock_from_another_connection():
+        device = endpoint["device"]()
+        try:
+            with transaction.atomic():
+                type(device).objects.select_for_update(nowait=True).get(pk=device.pk)
+        except DatabaseError as e:
+            errors.append(e)
+        finally:
+            connection.close()
+
+    def send(**kwargs):
+        thread = threading.Thread(target=lock_from_another_connection)
+        thread.start()
+        thread.join()
+        return mock.DEFAULT
+
+    send_sms.side_effect = send
+
+    assert _post(endpoint).status_code == 200
+    assert send_sms.called
+    assert errors == []
+
+
+@pytest.mark.django_db
+class TestFailedEmailSend:
+    """Email OTPs are reserved and undone the same way as phone OTPs."""
+
+    def test_failed_send_leaves_the_device_as_it_was_and_starts_no_cooldown(self):
+        device = UserEmailOTPDeviceFactory(otp_last_sent=now() - timedelta(minutes=5), attempts=1)
+        device.valid_until = now() + timedelta(minutes=30)
+        device.save()
+        before = {field: getattr(device, field) for field in device._SEND_STATE_FIELDS}
+
+        with mock.patch("users.email_utils.send_mail", side_effect=SMTPException("mail server down")):
+            with pytest.raises(SMTPException):
+                device.generate_challenge()
+
+        device.refresh_from_db()
+        assert {field: getattr(device, field) for field in device._SEND_STATE_FIELDS} == before
+
+        with mock.patch("users.email_utils.send_mail") as send_mail:
+            device.generate_challenge()
+        send_mail.assert_called_once()

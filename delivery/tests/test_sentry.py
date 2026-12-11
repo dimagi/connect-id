@@ -2,6 +2,7 @@
 
 import json
 import logging
+import runpy
 from unittest import mock
 
 import pytest
@@ -11,7 +12,7 @@ from phonenumber_field.phonenumber import to_python
 from sentry_sdk.integrations.logging import LoggingIntegration
 
 from connectid.settings import sentry_before_send
-from delivery.base import SendError
+from delivery.base import SendError, SendRateLimitedError, SendResult
 from delivery.channels import DeliveryChannel
 from delivery.sentry import filter_codes, keep_out_of_sentry
 
@@ -74,6 +75,59 @@ def test_codes_are_filtered_only_in_the_request_that_sent_them():
         assert filter_codes({"message": f"code {CODE}"}) == {"message": "code [Filtered]"}
     with sentry_sdk.isolation_scope():
         assert filter_codes({"message": f"code {CODE}"}) == {"message": f"code {CODE}"}
+
+
+def test_settings_register_the_filter_with_sentry():
+    """settings.py only sets Sentry up when SENTRY_DSN is set, so load it again with one."""
+    with (
+        mock.patch.dict("os.environ", {"SENTRY_DSN": "https://key@sentry.invalid/1"}),
+        mock.patch("sentry_sdk.init") as init,
+    ):
+        runpy.run_module("connectid.settings")
+
+    assert init.call_args.kwargs["before_send"].__name__ == "sentry_before_send"
+
+
+def test_events_after_a_successful_send_leave_out_the_code(sentry_events):
+    with mock.patch("sms.get_vendor") as get_vendor:
+        get_vendor.return_value.send.return_value = SendResult(vendor="twilio", vendor_message_id="SM123")
+        with sentry_sdk.isolation_scope():
+            DeliveryChannel.SMS.send_otp(to=to_python(TO), code=CODE)
+            sentry_sdk.capture_message(f"something failed later, code {CODE}")
+
+    (event,) = sentry_events
+    assert CODE not in json.dumps(event, default=str)
+
+
+def test_events_of_a_send_the_limits_block_leave_out_the_code(sentry_events, config):
+    config.SMS_NUMBER_HOURLY_LIMIT = 0
+    with mock.patch("sms.get_vendor"), sentry_sdk.isolation_scope():
+        try:
+            DeliveryChannel.SMS.send_otp(to=to_python(TO), code=CODE)
+        except SendRateLimitedError as e:
+            sentry_sdk.capture_exception(e)
+
+    assert sentry_events
+    for event in sentry_events:
+        assert CODE not in json.dumps(event, default=str)
+
+
+def test_codes_are_filtered_from_any_shape_of_event():
+    """Values of any type pass through; only strings are changed. Keys are left alone, as Sentry's keys are names."""
+    event = {
+        "tuple": (f"a {CODE}", 1, None, 2.5, True),
+        "nested": [{"inner": [f"{CODE}"]}],
+        CODE: "key",
+    }
+    with sentry_sdk.isolation_scope():
+        keep_out_of_sentry(CODE)
+        filtered = filter_codes(event)
+
+    assert filtered == {
+        "tuple": ["a [Filtered]", 1, None, 2.5, True],
+        "nested": [{"inner": ["[Filtered]"]}],
+        CODE: "key",
+    }
 
 
 def test_codes_are_not_filtered_in_a_later_request_whose_scope_reuses_the_memory():

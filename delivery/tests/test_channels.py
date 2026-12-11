@@ -172,3 +172,33 @@ def test_failed_send_takes_back_the_number_and_country_counts(get_vendor, config
 
     get_vendor.return_value.send.side_effect = None
     assert _send(to).vendor_message_id == "SM123"
+
+
+def test_number_block_leaves_the_country_limit(get_vendor, config):
+    """A send the number limit blocks isn't sent, so it mustn't use up the country's limit either."""
+    config.SMS_NUMBER_HOURLY_LIMIT = 1
+    config.PHONE_COUNTRY_HOURLY_LIMIT = 2
+    to = to_python("+265991234567")
+    _send(to)
+    for _ in range(3):
+        with pytest.raises(SendRateLimitedError) as exc_info:
+            _send(to)
+        assert not isinstance(exc_info.value, CountryRateLimitedError)
+
+    _send(to_python("+265991111111"))
+
+    assert get_vendor.return_value.send.call_count == 2
+
+
+def test_failed_send_is_logged_without_the_number_or_the_vendor_message(get_vendor, caplog):
+    get_vendor.return_value.send.side_effect = SendError(
+        vendor="twilio", message="To number +265991234567 is invalid", vendor_error_code="21211"
+    )
+
+    with pytest.raises(SendError):
+        _send(to_python("+265991234567"))
+
+    (failure,) = (r for r in caplog.records if r.levelname == "ERROR")
+    assert failure.getMessage() == "OTP to +265 …567 by sms failed: SendError vendor_error_code=21211"
+    assert "991234567" not in caplog.text
+    assert "is invalid" not in caplog.text
