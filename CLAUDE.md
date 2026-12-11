@@ -39,6 +39,9 @@ users/              # Core app: auth, registration, credentials, phone validatio
 messaging/          # Messages, channels, notifications (FCM push)
 flags/              # Feature toggles (django-waffle)
 payments/           # Payment/transaction tracking
+delivery/           # DeliveryChannel: sends an OTP by SMS or WhatsApp with the same checks and errors for both
+sms/                # send_sms(), SMS vendors, SMS/OTP rate limits
+whatsapp/           # The WhatsApp send (Meta Cloud API)
 services/ai/        # OpenChatStudio integration (name similarity)
 utils/              # Shared helpers: SMS, notifications, middleware, app integrity
   app_integrity/    # Google Play Integrity verification
@@ -125,3 +128,4 @@ All config via env vars (see `.env_template`). Key ones:
 - `SENTRY_DSN` - Error tracking
 - `HEALTH_CHECK_TOKENS` - Comma-separated tokens required on `/status/` as `Authorization: Bearer <token>` or `?token=` (open when unset)
 - `MAPBOX_ACCESS_TOKEN` - Geolocation/country code detection
+- `WHATSAPP_*` - Meta Cloud API settings for OTPs by WhatsApp (token and phone number ID; the OTP template name is set in settings). See `connectid/settings.py` and `docs/otp-flows.md`

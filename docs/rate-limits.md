@@ -9,15 +9,17 @@ The limits are runtime settings: change them in Django admin under Config, with 
 
 | Limit | Key | Settings (default) | When it's hit |
 |---|---|---|---|
-| Per country, SMS | `sms:country:<cc>` | `PHONE_COUNTRY_HOURLY_LIMIT` (50), `PHONE_COUNTRY_DAILY_LIMIT` (300) | `DeliveryChannel.send_otp` raises `CountryRateLimitedError` |
+| Per country, SMS | `sms:country:<cc>` | `PHONE_COUNTRY_HOURLY_LIMIT` (50), `PHONE_COUNTRY_DAILY_LIMIT` (300) | `DeliveryChannel.send_otp` raises `CountryRateLimitedError` (429) |
+| Per country, WhatsApp | `whatsapp:country:<cc>` | same as above | `DeliveryChannel.send_otp` raises `CountryRateLimitedError`, which the endpoints answer with 503 `WHATSAPP_UNAVAILABLE`, so the app can offer SMS |
 | Per country, new configuration sessions | `configuration_session:country:<cc>` | same as above | `start_device_configuration` returns 429. Numbers outside `SMS_SUPPORTED_COUNTRY_CODES` are refused (403) before they are counted |
-| Per number | `sms:number:<e164>` | `SMS_NUMBER_HOURLY_LIMIT` (5), `SMS_NUMBER_DAILY_LIMIT` (10) | `DeliveryChannel.send_otp` raises `SendRateLimitedError` |
+| Per number, SMS and WhatsApp together | `sms:number:<e164>` | `SMS_NUMBER_HOURLY_LIMIT` (5), `SMS_NUMBER_DAILY_LIMIT` (10) | `DeliveryChannel.send_otp` raises `SendRateLimitedError`. A send a per-country limit blocks is taken back from this count. Blocks are logged with the channel as `scope` |
 | Per user, OTPs across all their numbers | `otp:user:<id>` | `OTP_USER_HOURLY_LIMIT` (10), `OTP_USER_DAILY_LIMIT` (20) | `RateLimitedError` |
 | Per OTP device, resend cooldown | none (kept on the device row) | doubles with each send: 1, 2, 4… minutes | `RateLimitedError` |
 
-Only codes that are sent count. If a send fails at the vendor, its per-number, per-country and per-user counts are
-taken back, and the device's cooldown is undone (see [otp-flows.md](otp-flows.md)). A send the per-number limit
-blocks isn't counted against the country, and one the country limit blocks isn't counted against the number.
+Only codes that are sent count. If a send fails at the vendor (Twilio or Meta), its per-number, per-country
+and per-user counts are taken back, and the device's cooldown is undone (see [otp-flows.md](otp-flows.md)). A
+send the per-number limit blocks isn't counted against the country, and one a country limit blocks isn't counted
+against the number.
 
 ## What gets logged
 
@@ -32,7 +34,7 @@ are never logged in full: only `country_code` and `number_ending` (the last 3 di
 | `rate_limit_reached` | ERROR (reaches Sentry) | The first rejection of a country limit in a window. Once per window |
 | `rate_limit_suppressed` | WARNING | An OTP was rate limited, but the endpoint reported success. The user is waiting for a code that isn't coming |
 
-Fields: `scope` (`sms`, `configuration_session`, `otp`), `kind` (`country`, `number`, `user`, `resend_cooldown`),
+Fields: `scope` (`sms`, `whatsapp`, `configuration_session`, `otp`), `kind` (`country`, `number`, `user`, `resend_cooldown`),
 `country_code`, `number_ending`, `user_id`, `device`, `window_seconds`, `max_count`, `count`,
 `retry_after_seconds`.
 
