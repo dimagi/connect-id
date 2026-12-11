@@ -6,7 +6,7 @@ from unittest import mock
 import pytest
 from phonenumber_field.phonenumber import to_python
 
-from delivery.base import CountryNotSupportedError, SendRateLimitedError, SendResult
+from delivery.base import CountryNotSupportedError, CountryRateLimitedError, SendRateLimitedError, SendResult
 from delivery.channels import DeliveryChannel
 from users.const import TEST_NUMBER_PREFIX
 
@@ -139,3 +139,18 @@ def test_test_numbers_are_not_limited(get_vendor, config):
     result = _send(to_python(TEST_NUMBER_PREFIX + "1234567"))
 
     assert result.skipped
+
+
+def test_country_block_leaves_the_number_limit(get_vendor, config):
+    """A send the country limit blocks isn't sent, so it mustn't use up the number's own limit."""
+    config.PHONE_COUNTRY_HOURLY_LIMIT = 1
+    config.SMS_NUMBER_HOURLY_LIMIT = 1
+    _send(to_python("+265991111111"))
+    for _ in range(3):
+        with pytest.raises(CountryRateLimitedError):
+            _send(to_python("+265991234567"))
+
+    config.PHONE_COUNTRY_HOURLY_LIMIT = 10
+    _send(to_python("+265991234567"))
+
+    assert get_vendor.return_value.send.call_count == 2

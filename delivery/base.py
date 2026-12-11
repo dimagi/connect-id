@@ -26,6 +26,10 @@ class SendRateLimitedError(Exception):
         self.retry_after_seconds = retry_after_seconds
 
 
+class CountryRateLimitedError(SendRateLimitedError):
+    """The limit for this channel and country was reached. Unlike the number limit, other channels may still send."""
+
+
 class CountryNotSupportedError(Exception):
     def __init__(self, country_code: int | None):
         super().__init__(f"Sending to country code {country_code} is not supported")

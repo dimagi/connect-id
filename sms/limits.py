@@ -89,6 +89,11 @@ def hit_number_limit(number: PhoneNumber, channel: str) -> Exceeded | None:
     )
 
 
+def release_number_limit(number: PhoneNumber):
+    """Take back a send counted by hit_number_limit that was then not sent."""
+    release(key=_number_key(number), limits=_number_limits())
+
+
 def _number_key(number: PhoneNumber) -> str:
     return f"sms:number:{number.as_e164}"
 

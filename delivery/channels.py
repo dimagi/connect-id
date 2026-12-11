@@ -6,9 +6,9 @@ from enum import StrEnum
 
 from phonenumber_field.phonenumber import PhoneNumber
 
-from delivery.base import CountryNotSupportedError, SendRateLimitedError, SendResult
+from delivery.base import CountryNotSupportedError, CountryRateLimitedError, SendRateLimitedError, SendResult
 from sms import send_sms
-from sms.limits import hit_country_limit, hit_number_limit, is_country_supported, mask
+from sms.limits import hit_country_limit, hit_number_limit, is_country_supported, mask, release_number_limit
 from users.const import TEST_NUMBER_PREFIX
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,11 @@ def check_send_allowed(to: PhoneNumber, channel: DeliveryChannel):
         logger.warning("%s to %s blocked: country not supported", channel, mask(to))
         raise CountryNotSupportedError(to.country_code)
 
-    exceeded = hit_number_limit(number=to, channel=channel) or hit_country_limit(scope=channel, number=to)
+    exceeded = hit_number_limit(number=to, channel=channel)
     if exceeded:
         raise SendRateLimitedError(exceeded.retry_after_seconds)
+    exceeded = hit_country_limit(scope=channel, number=to)
+    if exceeded:
+        # Nothing will be sent, so it mustn't use up the number limit the other channels share.
+        release_number_limit(to)
+        raise CountryRateLimitedError(exceeded.retry_after_seconds)
