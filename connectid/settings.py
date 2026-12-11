@@ -425,6 +425,16 @@ SMS_VENDORS = {
 # The vendor send_sms uses. Set to "console" to run without Twilio.
 SMS_DEFAULT_VENDOR = env("SMS_DEFAULT_VENDOR", default="twilio")
 
+# WhatsApp (Meta Cloud API), used for OTPs when the app asks for them and the whatsapp_otp switch is on.
+# Sending needs the token and the sender's phone number ID. The template takes the code as its one parameter.
+WHATSAPP_API_VERSION = env("WHATSAPP_API_VERSION", default="v25.0")
+WHATSAPP_ACCESS_TOKEN = env("WHATSAPP_ACCESS_TOKEN", default=None)
+WHATSAPP_PHONE_NUMBER_ID = env("WHATSAPP_PHONE_NUMBER_ID", default=None)
+WHATSAPP_OTP_TEMPLATE_NAME = "otp_code"
+WHATSAPP_OTP_TEMPLATE_LANGUAGE = env("WHATSAPP_OTP_TEMPLATE_LANGUAGE", default="en")
+# Read once at startup. Tests that need WhatsApp set this directly (the whatsapp_settings fixture).
+WHATSAPP_CONFIGURED = bool(WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID)
+
 # Country lists and SMS caps are runtime settings (django-constance), changed in Django admin under
 # "Config" without a restart. The env vars below only seed them: once a value has been saved in admin, the
 # saved value wins and the env var is ignored. See docs/runtime-config.md.

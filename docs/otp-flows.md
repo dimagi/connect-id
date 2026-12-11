@@ -5,7 +5,7 @@ This page lists every place ConnectID sends a one-time code to a user, where the
 There are two ways a phone number gets verified:
 
 - **Firebase Phone Auth**: Google sends and checks the code inside the app. ConnectID only checks the resulting Firebase ID token. This is the default.
-- **ConnectID ("PersonalID") SMS**: ConnectID generates the code, stores it on an OTP device row, and sends it through the SMS vendor (Twilio). The app uses this as a fallback.
+- **ConnectID ("PersonalID") SMS**: ConnectID generates the code, stores it on an OTP device row, and sends it through the SMS vendor (Twilio), or by WhatsApp when the app asks for it (see [SMS or WhatsApp](#sms-or-whatsapp)). The app uses this as a fallback.
 
 Email addresses are always verified with a ConnectID code.
 
@@ -37,8 +37,8 @@ Every ConnectID code goes through `BaseOTPDevice` in `users/models.py`, which bu
 1. Locks the device row (`_reserve_send()`).
 2. Makes a new code only if there is none or the current one expires within 5 minutes. Otherwise it re-sends the same code.
 3. Applies a resend cooldown of 2<sup>attempts</sup> minutes (2, 4, 8, …). If the cooldown has not passed it raises `RateLimitedError`.
-4. Records the send (`otp_last_sent`, `attempts`) and releases the lock, so a slow vendor doesn't hold it.
-5. Sends the code. Phone devices call `DeliveryChannel.SMS.send_otp()` (`delivery/channels.py`), which checks the country and the rate limits, then calls `send_sms()` (`sms/__init__.py`). That picks a vendor from `SMS_VENDORS` (`sms/registry.py`): Twilio in production, console output locally. Email devices call `send_email_otp_message()` (`users/email_utils.py`).
+4. Records the send (`otp_last_sent`, `attempts`, any new code) and releases the lock, so a slow vendor doesn't hold it.
+5. Sends the code. Phone devices call `DeliveryChannel.send_otp()` (`delivery/channels.py`) for the channel the app asked for, SMS by default. It makes the same checks for every channel (test numbers, supported countries, the send limits) and then calls the channel's send: `send_sms()` (`sms/__init__.py`), which picks a vendor from `SMS_VENDORS` (`sms/registry.py`), Twilio in production and console output locally, or `whatsapp.send_otp()` (`whatsapp/__init__.py`). Email devices call `send_email_otp_message()` (`users/email_utils.py`).
 6. If the send fails, puts back the fields from before step 2 (`_undo_reservation()`), so the failure starts no cooldown and the user keeps their old code. This is skipped if the row has changed since step 4 (another send, or the code was verified or guessed at), so that change is not lost.
 
 SMS codes are valid for 30 minutes. Email codes are valid for `EMAIL_OTP_VALIDITY_SECONDS` (default 1800).
@@ -60,6 +60,37 @@ SMS codes are valid for 30 minutes. Email codes are valid for `EMAIL_OTP_VALIDIT
 - API v1: `sms_method: "personal_id"` for invited users, otherwise `"firebase"`, with no fallback.
 
 In the Android app (`BasePersonalIdPhoneVerificationFragment.kt` in `dimagi/commcare-android`), the phone verification screen starts with that method. When fallback is allowed it switches to ConnectID SMS after a non-recoverable Firebase error or on the first resend. Signup allows fallback when `otp_fallback` is true; Manage Profile always starts with Firebase and always allows fallback. `ApiPersonalId.sendPhoneOtp()` calls `validate_phone` when it has Basic auth and `send_session_otp` when it has a session token.
+
+## SMS or WhatsApp
+
+`send_session_otp` and `validate_phone` take an optional `channel` in the request body. This is the contract in the mobile tech spec ([CCCT-3032](https://dimagi.atlassian.net/browse/CCCT-3032)):
+
+```json
+{"channel": "sms"}
+{"channel": "whatsapp"}
+```
+
+No body, or a missing, `null` or empty `channel`, means `sms`. The app sends no body while the `whatsapp_otp` toggle is off, so those requests are the same as before this parameter existed. The code, its validity, the resend cooldown and `confirm_session_otp` / `confirm_otp` are the same for both: only the delivery changes. The device keeps one code and one resend cooldown, so switching channel re-sends the same code (unless it is close to expiry) and doesn't get round the cooldown.
+
+On success both endpoints answer 200 with the channel used:
+
+```json
+{"channel": "whatsapp"}
+```
+
+| Status | Body | When |
+|--------|------|------|
+| 400 | `{"error_code": "INVALID_DATA"}` | `channel` is not `sms` or `whatsapp`, or the body is not a JSON object or can't be read |
+| 422 | `{"error_code": "WHATSAPP_SEND_FAILED"}` | `channel` is `whatsapp` but the `whatsapp_otp` switch is off (or doesn't exist). The app asks for WhatsApp only with the toggle on, so this means the switch was turned off after the app read it |
+| 503 | `{"error_code": "WHATSAPP_UNAVAILABLE"}` | WhatsApp itself failed: the `WHATSAPP_*` settings are missing, the WhatsApp limit for the number's country is reached (SMS may still have room), or Meta rejected the message (e.g. the business portfolio is over its messaging limit), could not be reached, or replied unexpectedly. [Meta's error code](https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes), when it gave one, is logged, not returned |
+| 429 | `{"error_code": "RATE_LIMITED", "retry_after_seconds": 120}` | As for SMS: the resend cooldown, or the per-number or per-user limits both channels share |
+| 403 | `{"error_code": "UNSUPPORTED_COUNTRY"}` | As for SMS: `SMS_SUPPORTED_COUNTRY_CODES` applies to WhatsApp too |
+
+ConnectID never switches to SMS by itself. The app handles `WHATSAPP_SEND_FAILED` and `WHATSAPP_UNAVAILABLE` the same way, by offering SMS. Neither sends a code, starts the resend cooldown or counts against any rate limit, so an SMS can be requested straight away.
+
+**Switch.** The app learns whether to offer WhatsApp from the `whatsapp_otp` waffle switch, which `start_device_configuration` (in `toggles`, for signup) and `/toggles/` (for Manage Profile) return with the others. It is on or off for everyone. Turning it off also makes the server refuse WhatsApp requests. `/toggles/` lists only switches that exist in the database, so until an admin creates `whatsapp_otp` the key is missing: the app should treat a missing key as off.
+
+**Sending.** `DeliveryChannel.send_otp()` treats both channels the same: it skips numbers starting with `TEST_NUMBER_PREFIX`, raises `SendError` if the channel's settings are missing (`WHATSAPP_CONFIGURED` for WhatsApp), checks the country and the limits, and raises the same errors for both (`CountryNotSupportedError`, `SendRateLimitedError`, `CountryRateLimitedError`, `SendError`). Only the send differs. `whatsapp.send_otp()` sends the template named by `WHATSAPP_OTP_TEMPLATE_NAME` (`otp_code`), with the code as its one parameter (`{{1}}`), from `WHATSAPP_PHONE_NUMBER_ID`. WhatsApp and SMS share the per-number and per-user limits; each has its own per-country limit (`sms:country:*`, `whatsapp:country:*`). See `docs/rate-limits.md`. Only the endpoints' responses differ by channel: the WhatsApp error codes above are for WhatsApp, and a failed SMS send is still a 500.
 
 ## Flows
 
@@ -184,5 +215,7 @@ The current Android app calls none of these, and no release since CommCare 2.57.
 - `users/views.py`: all views above
 - `users/auth.py`: `SessionTokenAuthentication`, `DeviceBasicAuthentication`
 - `users/const.py`: `MAX_OTP_VERIFY_ATTEMPTS`, `MAX_OTP_BURN_COOLDOWN_HOURS`, `ErrorCodes`
+- `delivery/`: `DeliveryChannel`, which sends a phone OTP by SMS or WhatsApp with the same checks for both, and the errors and `SendResult` every channel shares
 - `sms/`: `send_sms()` and the SMS vendor registry
+- `whatsapp/`: `send_otp()`, the WhatsApp send
 - `users/email_utils.py`: email delivery
