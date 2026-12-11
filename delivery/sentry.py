@@ -11,22 +11,22 @@ import sentry_sdk
 
 FILTERED = "[Filtered]"
 
-# The codes sent in the current request, with the id of its Sentry isolation scope. One value per thread, which the
-# next request replaces, so nothing builds up.
-_codes_sent: ContextVar[tuple[int, frozenset[str]]] = ContextVar("otp_codes_sent", default=(0, frozenset()))
+# The codes sent in the current request, with its Sentry isolation scope. One value per thread, which the next request
+# replaces, so nothing builds up. The scope itself is kept, not its id(): a freed scope's id is reused by the next one.
+_codes_sent: ContextVar[tuple[object, frozenset[str]]] = ContextVar("otp_codes_sent", default=(None, frozenset()))
 
 
 def keep_out_of_sentry(code: str):
     """Filter `code` from the Sentry events of this request, including one raised after the send returns."""
-    scope_id = id(sentry_sdk.get_isolation_scope())
+    scope = sentry_sdk.get_isolation_scope()
     owner, codes = _codes_sent.get()
-    _codes_sent.set((scope_id, (codes if owner == scope_id else frozenset()) | {code}))
+    _codes_sent.set((scope, (codes if owner is scope else frozenset()) | {code}))
 
 
 def filter_codes(event: dict) -> dict:
     """Replace the codes sent in this request wherever they appear in the event. For Sentry's before_send."""
     owner, codes = _codes_sent.get()
-    if not codes or owner != id(sentry_sdk.get_isolation_scope()):
+    if not codes or owner is not sentry_sdk.get_isolation_scope():
         return event
     return _filter(event, codes)
 

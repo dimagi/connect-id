@@ -74,3 +74,12 @@ def test_codes_are_filtered_only_in_the_request_that_sent_them():
         assert filter_codes({"message": f"code {CODE}"}) == {"message": "code [Filtered]"}
     with sentry_sdk.isolation_scope():
         assert filter_codes({"message": f"code {CODE}"}) == {"message": f"code {CODE}"}
+
+
+def test_codes_are_not_filtered_in_a_later_request_whose_scope_reuses_the_memory():
+    """Python reuses the id() of a freed object, so a later request's scope can have the id of an earlier one."""
+    with sentry_sdk.isolation_scope():
+        keep_out_of_sentry(CODE)
+    for _ in range(20):
+        with sentry_sdk.isolation_scope():
+            assert filter_codes({"message": f"code {CODE}"}) == {"message": f"code {CODE}"}
