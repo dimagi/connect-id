@@ -156,3 +156,17 @@ def test_log_event_tags_the_sentry_event():
             mock.call("rate_limit.user_id", 7),
         ]
     )
+
+
+def test_release_never_takes_a_count_below_zero():
+    """A hit in one window released in the next must not leave a count of -1, which would allow an extra event."""
+    limits = [Limit(1, 60)]
+    with mock.patch("utils.rate_limit.time.time", return_value=1000.0):
+        hit("key", limits)
+    with mock.patch("utils.rate_limit.time.time", return_value=1060.0):
+        hit("key", limits)
+        release("key", limits)
+        release("key", limits)
+
+        assert hit("key", limits) is None
+        assert hit("key", limits) is not None

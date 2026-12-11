@@ -1,6 +1,7 @@
 import logging
 
-from sms.base import BaseSmsVendor, SendResult, SmsMessage
+from delivery.base import SendResult
+from sms.base import BaseSmsVendor, SmsMessage
 
 logger = logging.getLogger(__name__)
 

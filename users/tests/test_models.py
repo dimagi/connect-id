@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils.timezone import now
 from kombu.exceptions import OperationalError as KombuOperationalError
 
-from sms import SmsCountryNotSupportedError, SmsRateLimitedError, SmsSendError
+from delivery.base import CountryNotSupportedError, SendError, SendRateLimitedError
 from users.const import CREDENTIAL_AWARDED_ACTION, MAX_OTP_BURN_COOLDOWN_HOURS, MAX_OTP_VERIFY_ATTEMPTS
 from users.exceptions import RateLimitedError, UnsupportedCountryError
 from users.factories import (
@@ -133,7 +133,10 @@ def phone_device(request, db):
 
 @pytest.fixture(autouse=True)
 def mock_otp_delivery():
-    with mock.patch("users.models.send_sms"), mock.patch("users.email_utils.send_email_otp_message"):
+    with (
+        mock.patch("delivery.channels.DeliveryChannel.send_otp"),
+        mock.patch("users.email_utils.send_email_otp_message"),
+    ):
         yield
 
 
@@ -363,15 +366,15 @@ class TestUserOTPLimitWindows:
     @pytest.mark.parametrize(
         "error, expected",
         [
-            (SmsRateLimitedError(60), RateLimitedError),
-            (SmsCountryNotSupportedError(92), UnsupportedCountryError),
-            (SmsSendError("twilio", "account suspended"), SmsSendError),
+            (SendRateLimitedError(60), RateLimitedError),
+            (CountryNotSupportedError(92), UnsupportedCountryError),
+            (SendError("twilio", "account suspended"), SendError),
         ],
     )
     def test_otps_that_are_not_sent_do_not_count(self, config, error, expected):
         config.OTP_USER_HOURLY_LIMIT = 1
         user = UserFactory()
-        with mock.patch("users.models.send_sms", side_effect=error), pytest.raises(expected):
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp", side_effect=error), pytest.raises(expected):
             PhoneDeviceFactory(user=user).generate_challenge(suppress_rate_limit=False)
 
         PhoneDeviceFactory(user=user).generate_challenge(suppress_rate_limit=False)

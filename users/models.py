@@ -22,7 +22,8 @@ from kombu.exceptions import OperationalError as KombuOperationalError
 from oauth2_provider.generators import generate_client_id, generate_client_secret
 from phonenumber_field.modelfields import PhoneNumberField
 
-from sms import SmsCountryNotSupportedError, SmsRateLimitedError, send_sms
+from delivery.base import CountryNotSupportedError, SendRateLimitedError
+from delivery.channels import DeliveryChannel, otp_sms_body
 from sms.limits import hit_user_otp_limit, release_user_otp_limit
 from users.exceptions import RateLimitedError, RecoveryPinNotSetError, UnsupportedCountryError
 from users.hashers import check_secret_password, make_secret_password
@@ -239,17 +240,47 @@ class BaseOTPDevice(SideChannelDevice):
     def _send_otp(self):
         raise NotImplementedError
 
+    # The fields _reserve_send() may change, and _undo_reservation() puts back.
+    _SEND_STATE_FIELDS = ("otp_last_sent", "attempts", "token", "valid_until", "failed_verifications")
+
     def _attempt_send(self, valid_secs):
+        """Send the code, making a new one if needed.
+
+        The send is reserved under the row lock, then made after the lock is released, so a slow SMS vendor
+        doesn't hold the lock. If the send fails, the reservation is undone.
+        """
+        before = self._reserve_send(valid_secs)
+        try:
+            self._send_otp()
+        except Exception:
+            self._undo_reservation(before)
+            raise
+
+    def _reserve_send(self, valid_secs) -> dict:
+        """Check the resend cooldown and record a send, before the code actually goes out.
+
+        Under a lock on this device's row it:
+        - makes a new code if the current one is close to expiry, clearing the counters unless the
+          code was burned by too many wrong guesses (a burned code keeps its longer cooldown);
+        - raises RateLimitedError if the cooldown since the last send hasn't passed;
+        - otherwise sets `otp_last_sent`, counts the attempt and saves.
+
+        Why: the cooldown is what stops a caller from sending code after code. Without the lock, two
+        requests arriving together would both read the old `otp_last_sent`, both pass the check, and
+        both send. Reserving first and sending later (in _attempt_send) means the lock is held only for
+        this quick check, not for the slow SMS or WhatsApp call.
+
+        Returns the fields as they were before, so _undo_reservation() can put them back if the send
+        fails. That way a failed send neither starts a cooldown nor replaces the code the user has.
+        """
         with transaction.atomic():
             # Lock this device's row and read its persisted state under the lock,
             # so two concurrent generate_challenge() calls cannot both pass the
             # resend gate.
             locked = self.__class__.objects.select_for_update().get(pk=self.pk)
-            self.otp_last_sent = locked.otp_last_sent
-            self.attempts = locked.attempts
-            self.token = locked.token
-            self.valid_until = locked.valid_until
-            self.failed_verifications = locked.failed_verifications
+            before = {field: getattr(locked, field) for field in self._SEND_STATE_FIELDS}
+            for field, value in before.items():
+                setattr(self, field, value)
             self.burned_tokens = locked.burned_tokens
             was_burned = False
             if self.is_otp_close_to_expiry:
@@ -261,10 +292,10 @@ class BaseOTPDevice(SideChannelDevice):
                 self.generate_token(valid_secs=valid_secs)
             cooldown = self._resend_cooldown(was_burned)
             if self.otp_last_sent is None or now() - self.otp_last_sent >= cooldown:
-                self._send_otp()
                 self.otp_last_sent = now()
                 self.attempts += 1
                 self.save()
+                return before
             else:
                 retry_after = self._seconds_left_in_cooldown(cooldown)
                 log_event(
@@ -279,6 +310,18 @@ class BaseOTPDevice(SideChannelDevice):
                     },
                 )
                 raise RateLimitedError(retry_after)
+
+    def _undo_reservation(self, before: dict):
+        """Put back the state from before a send that then failed, so it starts no cooldown and keeps the old code.
+
+        Only if the row still holds what the reservation saved. If anything has changed since (another send was
+        reserved, or the code was verified or guessed at), the row is left alone: undoing it would wipe out that
+        change, e.g. bring back a code that was used or burned.
+        """
+        reserved = {field: getattr(self, field) for field in self._SEND_STATE_FIELDS}
+        self.__class__.objects.filter(pk=self.pk, **reserved).update(**before)
+        for field, value in before.items():
+            setattr(self, field, value)
 
     def _resend_cooldown(self, was_burned):
         """How long to wait before the next code goes out.
@@ -298,7 +341,7 @@ class BasePhoneDevice(BaseOTPDevice):
 
     @property
     def otp_message(self):
-        return f"Your verification token from commcare connect is {self.token}"
+        return otp_sms_body(self.token)
 
     def _send_otp(self):
         # Session devices have no user until the account is known; their number and country caps still apply.
@@ -307,14 +350,14 @@ class BasePhoneDevice(BaseOTPDevice):
             if exceeded:
                 raise RateLimitedError(exceeded.retry_after_seconds)
         try:
-            send_sms(self.phone_number, self.otp_message)
+            DeliveryChannel.SMS.send_otp(to=self.phone_number, code=self.token)
         except Exception as e:
             if self.user_id:
                 # Nothing was sent, so it shouldn't count against the user.
                 release_user_otp_limit(self.user_id)
-            if isinstance(e, SmsRateLimitedError):
+            if isinstance(e, SendRateLimitedError):
                 raise RateLimitedError(e.retry_after_seconds) from e
-            if isinstance(e, SmsCountryNotSupportedError):
+            if isinstance(e, CountryNotSupportedError):
                 raise UnsupportedCountryError() from e
             raise
 

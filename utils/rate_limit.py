@@ -133,7 +133,10 @@ def _decrement(cache_keys):
     cache = caches[CACHE_ALIAS]
     for cache_key in cache_keys:
         try:
-            cache.decr(cache_key)
+            if cache.decr(cache_key) < 0:
+                # Released more than was hit in this window (the hit was in the last one), which would allow an
+                # extra event.
+                cache.incr(cache_key)
         except ValueError:
             pass  # The window has ended, so there is nothing to take off.
 
