@@ -86,10 +86,6 @@ proxy:
     options:
       log-driver: json-file
 
-# The web container runs migrations before starting gunicorn (docker/start_migrate),
-# so allow time for a slow migration before the deploy gives up on /up.
-deploy_timeout: 200
-
 registry:
   server: 037129986032.dkr.ecr.us-east-1.amazonaws.com
   username: AWS

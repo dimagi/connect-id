@@ -43,7 +43,7 @@ services/ai/        # OpenChatStudio integration (name similarity)
 utils/              # Shared helpers: SMS, notifications, middleware, app integrity
   app_integrity/    # Google Play Integrity verification
 test_utils/         # Test decorators and helpers
-docker/             # Entrypoint scripts (start, start_migrate, start_celery)
+docker/             # Entrypoint scripts (start, start_celery, start_celery_beat)
 deploy/             # Kamal 2 deployment config (deploys run from CI only, see README)
 ```
 
