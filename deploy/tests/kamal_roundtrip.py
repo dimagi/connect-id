@@ -19,7 +19,6 @@ escaping fails here rather than in production.
 import json
 import os
 import random
-import re
 import shutil
 import subprocess
 import sys
@@ -97,15 +96,11 @@ CLEAR = {"PLAIN": "x", "LIST": "a.example.com,b.example.com", "QUOTES": 'it\'s "
 
 
 def make_workdir(tmp):
-    """A copy of deploy/ in tmp, with the test env.clear and a stand-in aws. Returns the env to run Kamal with."""
+    """A copy of deploy/ in tmp, with the test plain config and a stand-in aws. Returns the env to run Kamal with."""
     shutil.copytree(DEPLOY_DIR / ".kamal", tmp / ".kamal", ignore=shutil.ignore_patterns("hooks"))
     shutil.copytree(DEPLOY_DIR / "config", tmp / "config")
-    config = (tmp / "config" / "deploy.yml").read_text()
-    # The committed env.clear entries are swapped for the test values
-    clear_yaml = "".join(f"    {k}: {json.dumps(v)}\n" for k, v in CLEAR.items())
-    config, count = re.subn(r"(?m)(^  clear:\n)(^    \S.*\n)*", lambda m: m.group(1) + clear_yaml, config)
-    assert count == 1, "env.clear not found in deploy.yml"
-    (tmp / "config" / "deploy.yml").write_text(config)
+    # The committed plain config is swapped for the test values; deploy.yml reads it with ERB as in production
+    (tmp / "config" / "env.yml").write_text("".join(f"{k}: {json.dumps(v)}\n" for k, v in CLEAR.items()))
     (tmp / "bin").mkdir()
     (tmp / "bin" / "aws").write_text(FAKE_AWS)
     (tmp / "bin" / "aws").chmod(0o755)
