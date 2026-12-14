@@ -45,21 +45,26 @@ def send_otp(to: PhoneNumber, code: str) -> SendResult:
         raise SendError(vendor=VENDOR, message=type(e).__name__) from e
 
     if not response.ok:
-        try:
-            error = response.json()["error"]
-        except (ValueError, KeyError, TypeError):
-            error = None
-        if not isinstance(error, dict):
-            error = {}
-        code_from_meta = error.get("code")
-        raise SendError(
-            vendor=VENDOR,
-            message=error.get("message", f"HTTP {response.status_code}"),
-            vendor_error_code=str(code_from_meta) if code_from_meta is not None else None,
-        )
+        raise _meta_error(response)
     try:
         message_id = response.json()["messages"][0]["id"]
     except (ValueError, KeyError, IndexError, TypeError) as e:
         # Not the body: Meta's reply holds the recipient's full number.
         raise SendError(vendor=VENDOR, message="No message ID in Meta's response") from e
     return SendResult(vendor=VENDOR, vendor_message_id=message_id)
+
+
+def _meta_error(response: requests.Response) -> SendError:
+    """The SendError for a reply Meta refused the message with, carrying Meta's error code if it gave one."""
+    try:
+        error = response.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        error = None
+    if not isinstance(error, dict):
+        error = {}
+    code_from_meta = error.get("code")
+    return SendError(
+        vendor=VENDOR,
+        message=error.get("message", f"HTTP {response.status_code}"),
+        vendor_error_code=str(code_from_meta) if code_from_meta is not None else None,
+    )
