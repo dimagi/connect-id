@@ -3,8 +3,9 @@ from unittest import mock
 import pytest
 from phonenumber_field.phonenumber import to_python
 
-from sms import SmsCountryNotSupportedError, SmsRateLimitedError, send_sms
-from sms.base import SendResult, SmsMessage
+from delivery.base import CountryNotSupportedError, SendRateLimitedError, SendResult
+from sms import send_sms
+from sms.base import SmsMessage
 from sms.limits import mask
 from users.const import TEST_NUMBER_PREFIX
 
@@ -56,7 +57,7 @@ def test_console_vendor_logs_instead_of_sending(settings, caplog):
 def test_number_outside_supported_countries_is_not_sent(get_vendor, config):
     config.SMS_SUPPORTED_COUNTRY_CODES = "265"
 
-    with pytest.raises(SmsCountryNotSupportedError):
+    with pytest.raises(CountryNotSupportedError):
         send_sms(to_python("+258821234567"), "hi")
 
     get_vendor.assert_not_called()
@@ -84,7 +85,7 @@ def test_sends_to_one_number_are_capped(get_vendor, config):
     send_sms(to, "hi")
     send_sms(to, "hi")
 
-    with pytest.raises(SmsRateLimitedError) as exc_info:
+    with pytest.raises(SendRateLimitedError) as exc_info:
         send_sms(to, "hi")
 
     assert exc_info.value.retry_after_seconds > 0
@@ -96,7 +97,7 @@ def test_sends_to_one_country_are_capped_and_reported_once(get_vendor, config, c
     send_sms(to_python("+265991234567"), "hi")
 
     for number in ["+265991234568", "+265991234569"]:
-        with pytest.raises(SmsRateLimitedError):
+        with pytest.raises(SendRateLimitedError):
             send_sms(to_python(number), "hi")
     send_sms(to_python("+258821234567"), "hi")
 
@@ -126,7 +127,7 @@ def test_blocks_on_one_number_are_logged_without_the_number(get_vendor, config, 
     to = to_python("+265991234567")
     send_sms(to, "hi")
 
-    with pytest.raises(SmsRateLimitedError):
+    with pytest.raises(SendRateLimitedError):
         send_sms(to, "hi")
 
     (block,) = (r for r in caplog.records if r.getMessage().startswith("rate_limit_blocked"))
