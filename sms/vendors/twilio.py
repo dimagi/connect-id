@@ -1,7 +1,8 @@
 from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
-from sms.base import BaseSmsVendor, SendResult, SmsMessage
+from delivery.base import SendResult
+from sms.base import BaseSmsVendor, SmsMessage
 
 
 class TwilioVendor(BaseSmsVendor):

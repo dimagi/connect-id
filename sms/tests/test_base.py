@@ -1,7 +1,8 @@
 import pytest
 from phonenumber_field.phonenumber import to_python
 
-from sms.base import BaseSmsVendor, SendResult, SmsMessage, SmsSendError
+from delivery.base import SendError, SendResult
+from sms.base import BaseSmsVendor, SmsMessage
 
 
 class Boom(Exception):
@@ -41,7 +42,7 @@ def test_send_uses_get_sender_override(message):
 def test_send_wraps_vendor_exceptions(message):
     cause = Boom("network down")
 
-    with pytest.raises(SmsSendError) as excinfo:
+    with pytest.raises(SendError) as excinfo:
         FakeVendor(raises=cause).send(message)
 
     assert str(excinfo.value) == "fake: network down"
@@ -55,7 +56,7 @@ def test_send_wraps_with_vendor_error_code(message):
         def error_code(self, exc):
             return "42"
 
-    with pytest.raises(SmsSendError) as excinfo:
+    with pytest.raises(SendError) as excinfo:
         CodedVendor(raises=Boom("nope")).send(message)
 
     assert excinfo.value.vendor_error_code == "42"
@@ -64,9 +65,9 @@ def test_send_wraps_with_vendor_error_code(message):
 
 
 def test_send_does_not_rewrap_sms_send_error(message):
-    original = SmsSendError("fake", "already wrapped", "7")
+    original = SendError("fake", "already wrapped", "7")
 
-    with pytest.raises(SmsSendError) as excinfo:
+    with pytest.raises(SendError) as excinfo:
         FakeVendor(raises=original).send(message)
 
     assert excinfo.value is original
