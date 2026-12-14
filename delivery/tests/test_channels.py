@@ -39,6 +39,14 @@ def test_sms_sends_the_otp_text(get_vendor):
     assert result == SendResult(vendor="twilio", vendor_message_id="SM123")
 
 
+@pytest.mark.parametrize("channel", list(DeliveryChannel))
+def test_every_channel_can_send(get_vendor, channel):
+    """Fails when a channel is added without a case in DeliveryChannel._send."""
+    result = channel._send(to=to_python("+265991234567"), code="482915")
+
+    assert isinstance(result, SendResult)
+
+
 def test_test_numbers_are_skipped_without_building_a_vendor(get_vendor):
     result = _send(to_python(TEST_NUMBER_PREFIX + "1234567"))
 
