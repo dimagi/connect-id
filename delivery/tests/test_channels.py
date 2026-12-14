@@ -47,6 +47,16 @@ def test_every_channel_can_send(get_vendor, whatsapp_settings, meta_api, channel
     assert isinstance(result, SendResult)
 
 
+def test_unconfigured_sms_raises_without_sending(get_vendor, settings, caplog):
+    settings.SMS_VENDORS = {"twilio": {"account_sid": None, "auth_token": None, "messaging_service": None}}
+
+    with pytest.raises(SendError):
+        _send(to_python("+265991234567"))
+
+    get_vendor.assert_not_called()
+    assert "OTP by sms requested, but its settings are missing" in caplog.text
+
+
 def test_test_numbers_are_skipped_without_building_a_vendor(get_vendor):
     result = _send(to_python(TEST_NUMBER_PREFIX + "1234567"))
 

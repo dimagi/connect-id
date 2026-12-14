@@ -33,6 +33,11 @@ def production_behaviour(settings, tmp_path):
     settings.PLAYSTORE_INTEGRITY_DISABLED = False
     settings.CONNECT_DISABLED = False
     settings.SMS_DEFAULT_VENDOR = "twilio"
+    # Twilio counts as configured. Nothing is sent: tests mock the send.
+    settings.SMS_VENDORS = {
+        **settings.SMS_VENDORS,
+        "twilio": {"account_sid": "ACtest", "auth_token": "token", "messaging_service": "MGtest"},
+    }
     settings.RICH_MESSAGING_ENABLED = False
     settings.CACHES = {
         **settings.CACHES,
