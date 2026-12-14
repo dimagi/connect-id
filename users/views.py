@@ -216,6 +216,7 @@ def validate_phone(request):
             {"error_code": ErrorCodes.RATE_LIMITED, "retry_after_seconds": e.retry_after_seconds}, status=429
         )
     except SendError as e:
+        # The app can offer SMS when WhatsApp fails. SMS has no alternative, so its failure stays a 500.
         if channel != DeliveryChannel.WHATSAPP:
             raise
         return _whatsapp_unavailable(f"vendor_error_code={e.vendor_error_code}")
@@ -956,6 +957,7 @@ def send_session_otp(request):
             {"error_code": ErrorCodes.RATE_LIMITED, "retry_after_seconds": e.retry_after_seconds}, status=429
         )
     except SendError as e:
+        # The app can offer SMS when WhatsApp fails. SMS has no alternative, so its failure stays a 500.
         if channel != DeliveryChannel.WHATSAPP:
             raise
         return _whatsapp_unavailable(f"vendor_error_code={e.vendor_error_code}")
