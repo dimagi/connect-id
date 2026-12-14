@@ -39,6 +39,8 @@ class DeliveryChannel(StrEnum):
         match self:
             case DeliveryChannel.SMS:
                 return send_sms(to=to, body=otp_sms_body(code))
+            case _:
+                raise NotImplementedError(f"No send implemented for channel {self}")
 
 
 def otp_sms_body(code: str) -> str:
