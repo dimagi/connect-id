@@ -184,7 +184,8 @@ class TestWhatsAppSwitchedOff:
 class TestWhatsAppUnavailable:
     """WhatsApp isn't configured, or Meta didn't take the message: WHATSAPP_UNAVAILABLE, and SMS still works."""
 
-    def test_unconfigured(self, endpoint, whatsapp_on, whatsapp_settings, meta_api, send_sms):
+    @pytest.mark.usefixtures("whatsapp_on")
+    def test_unconfigured(self, endpoint, whatsapp_settings, meta_api, send_sms):
         whatsapp_settings.WHATSAPP_CONFIGURED = False
 
         response = _post(endpoint, {"channel": "whatsapp"})
@@ -194,7 +195,8 @@ class TestWhatsAppUnavailable:
         meta_api.assert_not_called()
         send_sms.assert_not_called()
 
-    def test_meta_rejects_the_message(self, endpoint, whatsapp_on, meta_api, meta_reply, send_sms, caplog):
+    @pytest.mark.usefixtures("whatsapp_on")
+    def test_meta_rejects_the_message(self, endpoint, meta_api, meta_reply, send_sms, caplog):
         # The business portfolio is over its messaging limit.
         meta_api.return_value = meta_reply(
             status_code=400, body={"error": {"message": "Spam rate limit hit", "code": 131048}}
@@ -223,9 +225,8 @@ class TestWhatsAppUnavailable:
 @pytest.mark.django_db
 @pytest.mark.usefixtures("sendable_number")
 class TestUserOtpLimit:
-    def test_whatsapp_and_sms_share_the_user_limit(
-        self, auth_device, user, whatsapp_on, config, send_sms, send_whatsapp_otp
-    ):
+    @pytest.mark.usefixtures("whatsapp_on", "send_whatsapp_otp")
+    def test_whatsapp_and_sms_share_the_user_limit(self, auth_device, user, config, send_sms):
         config.OTP_USER_HOURLY_LIMIT = 1
         response = auth_device.post("/users/validate_phone", data={"channel": "whatsapp"}, format="json")
         assert response.status_code == 200
@@ -238,7 +239,8 @@ class TestUserOtpLimit:
         assert response.status_code == 429
         send_sms.assert_not_called()
 
-    def test_failed_whatsapp_send_is_not_counted(self, auth_device, whatsapp_on, config, send_sms, send_whatsapp_otp):
+    @pytest.mark.usefixtures("whatsapp_on")
+    def test_failed_whatsapp_send_is_not_counted(self, auth_device, config, send_sms, send_whatsapp_otp):
         config.OTP_USER_HOURLY_LIMIT = 1
         send_whatsapp_otp.side_effect = SendError(vendor="whatsapp", message="rejected")
 
