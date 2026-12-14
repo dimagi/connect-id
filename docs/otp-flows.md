@@ -37,7 +37,7 @@ Every ConnectID code goes through `BaseOTPDevice` in `users/models.py`, which bu
 1. Locks the device row.
 2. Makes a new code only if there is none or the current one expires within 5 minutes. Otherwise it re-sends the same code.
 3. Applies a resend cooldown of 2<sup>attempts</sup> minutes (2, 4, 8, …). If the cooldown has not passed it raises `RateLimitedError`.
-4. Sends the code. Phone devices call `send_sms()` (`sms/__init__.py`), which picks a vendor from `SMS_VENDORS` (`sms/registry.py`): Twilio in production, console output locally. Email devices call `send_email_otp_message()` (`users/email_utils.py`).
+4. Sends the code. Phone devices call `DeliveryChannel.SMS.send_otp()` (`delivery/channels.py`), which checks the country and the rate limits, then calls `send_sms()` (`sms/__init__.py`). That picks a vendor from `SMS_VENDORS` (`sms/registry.py`): Twilio in production, console output locally. Email devices call `send_email_otp_message()` (`users/email_utils.py`).
 
 SMS codes are valid for 30 minutes. Email codes are valid for `EMAIL_OTP_VALIDITY_SECONDS` (default 1800).
 

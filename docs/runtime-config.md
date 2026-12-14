@@ -8,7 +8,7 @@ change them.
 
 | Setting | What it does |
 |---|---|
-| `SMS_SUPPORTED_COUNTRY_CODES` | Calling codes (`265, 258`) of the phone numbers `send_sms` may send to and that may start a configuration session (`start_device_configuration` returns 403 `UNSUPPORTED_COUNTRY`, which also blocks the Firebase SMS that follows). A number that can't be parsed has no country, so it is refused too. **Empty allows every country.** Keep in sync with the Twilio geo permissions |
+| `SMS_SUPPORTED_COUNTRY_CODES` | Calling codes (`265, 258`) of the phone numbers `DeliveryChannel.send_otp` may send to and that may start a configuration session (`start_device_configuration` returns 403 `UNSUPPORTED_COUNTRY`, which also blocks the Firebase SMS that follows). A number that can't be parsed has no country, so it is refused too. **Empty allows every country.** Keep in sync with the Twilio geo permissions |
 | `BLACKLISTED_COUNTRY_CODES` | Two-letter codes (`ke, ng`, any case) refused by `start_device_configuration`, judged by the device's GPS location through Mapbox. No effect without `MAPBOX_ACCESS_TOKEN` or when the device sends no location |
 | `PHONE_COUNTRY_*`, `SMS_NUMBER_*`, `OTP_USER_*`, `RATE_LIMIT_WARN_FRACTION` | The SMS and OTP caps. See [rate-limits.md](rate-limits.md) |
 
