@@ -161,6 +161,26 @@ def test_country_block_still_counts_against_the_number(get_vendor, config):
     assert not isinstance(exc_info.value, CountryRateLimitedError)
 
 
+def test_retries_during_an_hourly_country_block_do_not_use_up_the_daily_limit(get_vendor, config):
+    """One number retrying while its country is blocked for the hour mustn't block the country for the day."""
+    config.PHONE_COUNTRY_HOURLY_LIMIT = 1
+    config.PHONE_COUNTRY_DAILY_LIMIT = 2
+    first_hour = 1000.0
+    next_hour = first_hour + 60 * 60
+
+    with mock.patch("utils.rate_limit.time.time", return_value=first_hour):
+        _send(to_python("+265991111111"))  # Uses the hour's only send, and 1 of the day's 2.
+        for _ in range(5):
+            with pytest.raises(CountryRateLimitedError):
+                _send(to_python("+265991234567"))
+
+    with mock.patch("utils.rate_limit.time.time", return_value=next_hour):
+        # The day's second send. Had the 5 blocked retries been counted, the day's limit would be used up.
+        result = _send(to_python("+265992222222"))
+
+    assert result.vendor_message_id == "SM123"
+
+
 def test_failed_sends_count_against_the_number(get_vendor, config):
     """A number the vendor always rejects (e.g. it replied STOP) must still run into the number limit."""
     config.SMS_NUMBER_HOURLY_LIMIT = 2

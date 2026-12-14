@@ -2,7 +2,7 @@ from unittest import mock
 
 import pytest
 
-from utils.rate_limit import Limit, hit, log_event, release
+from utils.rate_limit import Exceeded, Limit, hit, log_event, release
 
 
 @pytest.fixture
@@ -20,11 +20,21 @@ def test_allows_events_up_to_the_limit():
 
     exceeded = hit("key", limits)
 
-    assert exceeded.limit == Limit(2, 60)
-    assert exceeded.count == 3
-    assert exceeded.is_first
-    assert exceeded.retry_after_seconds == 21
+    assert exceeded == Exceeded(limit=Limit(2, 60), count=3, retry_after_seconds=21, is_first=True)
     assert not hit("key", limits).is_first
+
+
+@pytest.mark.usefixtures("frozen_time")
+def test_a_rejected_event_is_not_counted_in_any_window():
+    """Retries blocked by the hourly limit mustn't use up the daily one."""
+    hour, day = Limit(1, 60 * 60), Limit(3, 24 * 60 * 60)
+    hit("key", [hour, day])
+    for _ in range(5):
+        assert hit("key", [hour, day]).limit == hour
+
+    assert hit("key", [day]) is None
+    assert hit("key", [day]) is None
+    assert hit("key", [day]).limit == day
 
 
 def test_keys_are_counted_separately():
@@ -102,7 +112,7 @@ def test_each_rejection_is_logged_with_its_fields(caplog):
     message = "rate_limit_blocked scope=sms kind=country country_code=265 window_seconds=60 max_count=1"
     assert _events(caplog) == [
         ("WARNING", f"{message} count=2 retry_after_seconds=21"),
-        ("WARNING", f"{message} count=3 retry_after_seconds=21"),
+        ("WARNING", f"{message} count=2 retry_after_seconds=21"),
     ]
     assert caplog.records[0].rate_limit == {
         "event": "rate_limit_blocked",
@@ -142,6 +152,19 @@ def test_reported_limits_raise_errors_once_per_window(caplog):
         "rate_limit_approaching scope=test window_seconds=60 max_count=2 count=1",
         "rate_limit_reached scope=test window_seconds=60 max_count=2",
     ]
+
+
+@pytest.mark.usefixtures("frozen_time")
+def test_a_count_that_goes_down_and_back_up_is_reported_once(caplog):
+    """A send that fails is released, so the count can reach warn_at again in the same window."""
+    limits = [Limit(3, 60, warn_at=2)]
+    hit("key", limits, log_fields={"scope": "test"}, report=True)
+    for _ in range(3):
+        hit("key", limits, log_fields={"scope": "test"}, report=True)
+        release("key", limits)
+
+    errors = [message for level, message in _events(caplog) if level == "ERROR"]
+    assert errors == ["rate_limit_approaching scope=test window_seconds=60 max_count=3 count=2"]
 
 
 def test_log_event_tags_the_sentry_event():
