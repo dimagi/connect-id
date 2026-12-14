@@ -41,7 +41,8 @@ def send_otp(to: PhoneNumber, code: str) -> SendResult:
             timeout=TIMEOUT_SECONDS,
         )
     except requests.RequestException as e:
-        raise SendError(vendor=VENDOR, message=str(e)) from e
+        # The exception's name only: its text can hold the request URL.
+        raise SendError(vendor=VENDOR, message=type(e).__name__) from e
 
     if not response.ok:
         try:

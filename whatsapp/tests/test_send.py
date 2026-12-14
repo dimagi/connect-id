@@ -73,6 +73,7 @@ def test_network_error_raises_without_a_code(whatsapp_settings, meta_api):
         send_otp(to=to_python(TO), code="123456")
 
     assert excinfo.value.vendor_error_code is None
+    assert str(excinfo.value) == "whatsapp: Timeout"
 
 
 def test_success_without_a_message_id_raises_without_the_number(whatsapp_settings, meta_api, meta_reply):
