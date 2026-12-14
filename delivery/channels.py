@@ -7,6 +7,7 @@ from enum import StrEnum
 from django.conf import settings
 from phonenumber_field.phonenumber import PhoneNumber
 
+import sms
 import whatsapp
 from delivery.base import (
     CountryNotSupportedError,
@@ -37,7 +38,7 @@ class DeliveryChannel(StrEnum):
     def is_configured(self) -> bool:
         match self:
             case DeliveryChannel.SMS:
-                return True
+                return sms.is_configured()
             case DeliveryChannel.WHATSAPP:
                 return settings.WHATSAPP_CONFIGURED
 

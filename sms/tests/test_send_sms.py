@@ -4,7 +4,7 @@ import pytest
 from phonenumber_field.phonenumber import to_python
 
 from delivery.base import SendResult
-from sms import send_sms
+from sms import is_configured, send_sms
 from sms.base import SmsMessage
 from sms.limits import mask
 
@@ -41,3 +41,20 @@ def test_console_vendor_logs_instead_of_sending(settings, caplog):
 def test_mask_keeps_the_country_and_last_three_digits():
     assert mask(to_python("+265991234567")) == "+265 …567"
     assert mask(to_python("garbage")) == "an unparseable number"
+
+
+@pytest.mark.parametrize(
+    ("vendor", "vendors", "expected"),
+    [
+        ("twilio", {"twilio": {"account_sid": "sid", "auth_token": "token", "messaging_service": "MG1"}}, True),
+        ("twilio", {"twilio": {"account_sid": "sid", "auth_token": None, "messaging_service": "MG1"}}, False),
+        ("twilio", {}, False),
+        ("console", {"console": {}}, True),
+    ],
+    ids=["all set", "a value missing", "no entry", "no settings needed"],
+)
+def test_is_configured(settings, vendor, vendors, expected):
+    settings.SMS_DEFAULT_VENDOR = vendor
+    settings.SMS_VENDORS = vendors
+
+    assert is_configured() is expected
