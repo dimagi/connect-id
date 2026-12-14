@@ -40,7 +40,7 @@ def test_send_invokes_twilio_client():
     breaking twilio major bump is caught in CI rather than only at runtime."""
     with mock.patch("sms.vendors.twilio.Client") as client_cls:
         vendor = TwilioVendor(account_sid="sid", auth_token="token", messaging_service="MGxxxx")
-        client_cls.assert_called_once_with("sid", "token")
+        client_cls.assert_called_once_with("sid", "token", http_client=mock.ANY)
         messages = client_cls.return_value.messages
         messages.create.return_value.sid = "SM123"
 
@@ -53,6 +53,14 @@ def test_send_invokes_twilio_client():
         messaging_service_sid="MGxxxx",
     )
     assert result == SendResult(vendor="twilio", vendor_message_id="SM123")
+
+
+def test_twilio_calls_time_out_after_10_seconds():
+    """Well before gunicorn's 30 s worker timeout, so a hung call fails like any other."""
+    with mock.patch("sms.vendors.twilio.Client") as client_cls:
+        TwilioVendor(account_sid="sid", auth_token="token", messaging_service="MGxxxx")
+
+    assert client_cls.call_args.kwargs["http_client"].timeout == 10
 
 
 def test_send_omits_sender_when_not_registered(vendor):
