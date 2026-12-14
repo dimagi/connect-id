@@ -67,7 +67,8 @@ def _user_otp_limits() -> list[Limit]:
     ]
 
 
-def hit_number_limit(number: PhoneNumber) -> Exceeded | None:
+def hit_number_limit(number: PhoneNumber, channel: str) -> Exceeded | None:
+    """Count one send to the number. `channel` is only logged."""
     return hit(
         f"sms:number:{number.as_e164}",
         [
@@ -75,7 +76,7 @@ def hit_number_limit(number: PhoneNumber) -> Exceeded | None:
             Limit(config.SMS_NUMBER_DAILY_LIMIT, DAY),
         ],
         log_fields={
-            "scope": "sms",
+            "scope": channel,
             "kind": "number",
             "country_code": number.country_code,
             "number_ending": number.as_e164[-3:],

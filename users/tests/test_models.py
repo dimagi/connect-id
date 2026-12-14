@@ -133,7 +133,10 @@ def phone_device(request, db):
 
 @pytest.fixture(autouse=True)
 def mock_otp_delivery():
-    with mock.patch("users.models.send_sms"), mock.patch("users.email_utils.send_email_otp_message"):
+    with (
+        mock.patch("delivery.channels.DeliveryChannel.send_otp"),
+        mock.patch("users.email_utils.send_email_otp_message"),
+    ):
         yield
 
 
@@ -371,7 +374,7 @@ class TestUserOTPLimitWindows:
     def test_otps_that_are_not_sent_do_not_count(self, config, error, expected):
         config.OTP_USER_HOURLY_LIMIT = 1
         user = UserFactory()
-        with mock.patch("users.models.send_sms", side_effect=error), pytest.raises(expected):
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp", side_effect=error), pytest.raises(expected):
             PhoneDeviceFactory(user=user).generate_challenge(suppress_rate_limit=False)
 
         PhoneDeviceFactory(user=user).generate_challenge(suppress_rate_limit=False)
