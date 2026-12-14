@@ -15,6 +15,12 @@ The limits are runtime settings: change them in Django admin under Config, with 
 | Per user, OTPs across all their numbers | `otp:user:<id>` | `OTP_USER_HOURLY_LIMIT` (10), `OTP_USER_DAILY_LIMIT` (20) | `RateLimitedError` |
 | Per OTP device, resend cooldown | none (kept on the device row) | doubles with each send: 1, 2, 4… minutes | `RateLimitedError` |
 
+A blocked attempt isn't counted against the limit that blocked it, so retrying while blocked doesn't use up a longer
+window: an hourly block can't turn into a daily one. An attempt the per-number limit allows still counts against the
+number if the country limit then blocks it. A send that fails at the vendor still counts against the number and the
+country, so a number the vendor always rejects can't be retried without limit. Its per-user count is taken back, and
+the device's cooldown is undone (see [otp-flows.md](otp-flows.md)).
+
 ## What gets logged
 
 Each event is logged by the `utils.rate_limit` logger as one line, `<event> key=value ...`. The same fields are
