@@ -14,7 +14,7 @@ def test_builds_vendor_from_settings(settings):
         vendor = get_vendor("twilio")
 
     assert isinstance(vendor, TwilioVendor)
-    client_cls.assert_called_once_with("sid", "token")
+    client_cls.assert_called_once_with("sid", "token", http_client=mock.ANY)
 
 
 def test_default_vendor_is_registered(settings):
