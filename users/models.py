@@ -319,11 +319,8 @@ class BaseOTPDevice(SideChannelDevice):
         change, e.g. bring back a code that was used or burned. This object then takes the row's current values.
         """
         reserved = {field: getattr(self, field) for field in self._SEND_STATE_FIELDS}
-        if self.__class__.objects.filter(pk=self.pk, **reserved).update(**before):
-            for field, value in before.items():
-                setattr(self, field, value)
-        else:
-            self.refresh_from_db(fields=self._SEND_STATE_FIELDS)
+        self.__class__.objects.filter(pk=self.pk, **reserved).update(**before)
+        self.refresh_from_db(fields=self._SEND_STATE_FIELDS)
 
     def _resend_cooldown(self, was_burned):
         """How long to wait before the next code goes out.
