@@ -4,11 +4,9 @@
 
 **Author:** Chris Smit · **Created:** 2026-12-14
 
-**Extends:** [ADR-0001](0001-one-send-path-for-every-otp-channel.md)
-
 ## Context
 
-With WhatsApp as a second channel for phone OTPs (ADR-0001), something must decide which channel a code goes by and what happens when WhatsApp fails. WhatsApp can fail for reasons SMS doesn't share: missing settings, Meta refusing the message or being unreachable, or the WhatsApp country limit. Older app versions send no request body to the OTP endpoints and must keep getting SMS. The user should know which channel to look at for the code.
+With WhatsApp as a second channel for phone OTPs, something must decide which channel a code goes by and what happens when WhatsApp fails. WhatsApp can fail for reasons SMS doesn't share: missing settings, Meta refusing the message or being unreachable, or the WhatsApp country limit (ADR-0001). Older app versions send no request body to the OTP endpoints and must keep getting SMS. The user should know which channel to look at for the code.
 
 ## Decision
 

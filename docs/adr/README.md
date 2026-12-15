@@ -6,5 +6,5 @@ Accepted ADRs are not edited. To reverse one, write a new ADR and mark the old o
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-one-send-path-for-every-otp-channel.md) | Send phone OTPs by every channel through one path with shared checks | Proposed |
+| [0001](0001-cap-otp-sends-per-number-and-country.md) | Cap OTP sends per phone number and per destination country | Accepted |
 | [0002](0002-app-chooses-the-otp-channel.md) | Let the app choose the OTP channel and never fall back on the server | Proposed |
