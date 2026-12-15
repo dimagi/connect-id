@@ -81,7 +81,7 @@ class ValidatePhoneNumbers(APIView):
                     usernames=usernames_by_states["rejected"],
                     title="Your Payment Phone Number did not work",
                     body="Your payment number did not work. Please try to change to a different payment phone number",
-                    data={"action": "ccc_payment_info_confirmation", "confirmation_status": "approved"},
+                    data={"action": "ccc_payment_info_confirmation", "confirmation_status": "rejected"},
                 )
             )
         if usernames_by_states["pending"]:

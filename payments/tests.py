@@ -1,4 +1,5 @@
 import json
+from unittest import mock
 
 import pytest
 from django.urls import reverse
@@ -77,6 +78,35 @@ def test_validate_phone_numbers(
     assert profile2.status == expected_user2_status
     if response.status_code == 200:
         assert response.json()["result"] == result
+
+
+@pytest.mark.parametrize(
+    "initial_status, new_status",
+    [
+        ("pending", "approved"),
+        ("pending", "rejected"),
+        ("approved", "pending"),
+    ],
+)
+def test_validate_phone_numbers_notification_status(authed_client, initial_status, new_status):
+    user = UserFactory(username="user1")
+    PaymentProfile.objects.create(user=user, phone_number="12345", status=initial_status)
+
+    with mock.patch("payments.views.send_bulk_notification") as mock_send:
+        response = authed_client.post(
+            reverse("validate_payment_phone_numbers"),
+            json.dumps({"updates": [{"username": "user1", "status": new_status}]}),
+            content_type=APPLICATION_JSON,
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    mock_send.assert_called_once()
+    notification = mock_send.call_args.args[0]
+    assert notification.usernames == ["user1"]
+    assert notification.data == {
+        "action": "ccc_payment_info_confirmation",
+        "confirmation_status": new_status,
+    }
 
 
 def test_fetch_phone_numbers(authed_client):
