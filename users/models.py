@@ -316,12 +316,14 @@ class BaseOTPDevice(SideChannelDevice):
 
         Only if the row still holds what the reservation saved. If anything has changed since (another send was
         reserved, or the code was verified or guessed at), the row is left alone: undoing it would wipe out that
-        change, e.g. bring back a code that was used or burned.
+        change, e.g. bring back a code that was used or burned. This object then takes the row's current values.
         """
         reserved = {field: getattr(self, field) for field in self._SEND_STATE_FIELDS}
-        self.__class__.objects.filter(pk=self.pk, **reserved).update(**before)
-        for field, value in before.items():
-            setattr(self, field, value)
+        if self.__class__.objects.filter(pk=self.pk, **reserved).update(**before):
+            for field, value in before.items():
+                setattr(self, field, value)
+        else:
+            self.refresh_from_db(fields=self._SEND_STATE_FIELDS)
 
     def _resend_cooldown(self, was_burned):
         """How long to wait before the next code goes out.

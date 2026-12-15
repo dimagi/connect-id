@@ -153,3 +153,22 @@ class TestFailedEmailSend:
         with mock.patch("users.email_utils.send_mail") as send_mail:
             device.generate_challenge()
         send_mail.assert_called_once()
+
+    def test_failed_send_leaves_the_device_matching_its_row_when_the_row_changed(self):
+        """When the undo is skipped because the row changed, the in-memory device takes the row's values."""
+        device = UserEmailOTPDeviceFactory(otp_last_sent=now() - timedelta(minutes=5), attempts=1)
+        device.valid_until = now() + timedelta(minutes=30)
+        device.save()
+
+        def guessed_then_failed(*args, **kwargs):
+            assert not type(device).objects.get(pk=device.pk).verify_token("000000")
+            raise SMTPException("mail server down")
+
+        with mock.patch("users.email_utils.send_mail", side_effect=guessed_then_failed):
+            with pytest.raises(SMTPException):
+                device.generate_challenge()
+
+        row = type(device).objects.get(pk=device.pk)
+        assert {field: getattr(device, field) for field in device._SEND_STATE_FIELDS} == {
+            field: getattr(row, field) for field in device._SEND_STATE_FIELDS
+        }
