@@ -7,7 +7,7 @@ from smtplib import SMTPException
 from unittest import mock
 
 import pytest
-from django.db import DatabaseError, connection, transaction
+from django.db import connection, transaction
 from django.utils.timezone import now
 
 from delivery.base import SendError
@@ -41,6 +41,45 @@ class TestSendOutsideTheLock:
 
         device = endpoint["device"]()
         assert {field: getattr(device, field) for field in device._SEND_STATE_FIELDS} == before
+
+    def test_failed_send_keeps_the_old_code_when_a_new_one_was_made(self, endpoint, send_sms):
+        """A failed send must not take away the code the user already has.
+
+        When the current code expires within 5 minutes, a resend makes a new code, saves it and clears the
+        wrong-guess count, all before the vendor is called. If the vendor then fails, the new code never reached
+        the user, so the undo must put back the old code, its expiry and its wrong-guess count. Otherwise the user
+        is left holding a code that no longer verifies.
+        """
+        # The user has a code that expires in 2 minutes and has had one wrong guess.
+        _post(endpoint)
+        device = endpoint["device"]()
+        device.valid_until = now() + timedelta(minutes=2)
+        device.failed_verifications = 1
+        device.save()
+        old_code = device.token
+        before = {field: getattr(device, field) for field in device._SEND_STATE_FIELDS}
+
+        # They ask for a resend, and the vendor fails.
+        sent_bodies = []
+
+        def vendor_fails(**kwargs):
+            sent_bodies.append(kwargs["body"])
+            raise SendError(vendor="twilio", message="account suspended")
+
+        send_sms.side_effect = vendor_fails
+
+        with pytest.raises(SendError):
+            _post(endpoint)
+
+        # A new code was made for the resend. Without this, the test would not exercise the undo of the code.
+        assert old_code not in sent_bodies[0]
+
+        # The old code, its expiry and its wrong-guess count are back, and no cooldown was started.
+        device = endpoint["device"]()
+        assert {field: getattr(device, field) for field in device._SEND_STATE_FIELDS} == before
+
+        # So the code the user already has still works.
+        assert device.verify_token(old_code)
 
     def test_failed_send_keeps_a_newer_reservation(self, endpoint, send_sms):
         """If another send was reserved meanwhile, undoing this one must not wipe it out."""
@@ -108,14 +147,17 @@ class TestFailedSendAfterAVerify:
 @pytest.mark.django_db(transaction=True)
 def test_the_row_lock_is_released_before_the_vendor_is_called(endpoint, send_sms):
     """Another connection can lock the device's row while the vendor is being called."""
+    locked = []
     errors = []
 
     def lock_from_another_connection():
-        device = endpoint["device"]()
+        # Any error is recorded: one raised in a thread would otherwise be lost and the test would pass.
         try:
+            device = endpoint["device"]()
             with transaction.atomic():
                 type(device).objects.select_for_update(nowait=True).get(pk=device.pk)
-        except DatabaseError as e:
+            locked.append(True)
+        except Exception as e:
             errors.append(e)
         finally:
             connection.close()
@@ -131,6 +173,7 @@ def test_the_row_lock_is_released_before_the_vendor_is_called(endpoint, send_sms
     assert _post(endpoint).status_code == 200
     assert send_sms.called
     assert errors == []
+    assert locked == [True]
 
 
 @pytest.mark.django_db
