@@ -60,6 +60,7 @@ deploy/             # Kamal 2 deployment config (deploys run from CI only, see R
 - `docs/runtime-config.md` - Settings editable in Django admin without a restart (country blocks, SMS limits), and how to add one
 - `docs/security-logging.md` - Security events (failed logins, refusals, account changes): fields, the event list, and how to add one
 - `docs/otp-flows.md` - Every OTP send/confirm endpoint, the device model behind it, auth per caller, and rate-limit/attempt rules
+- `docs/adr/` - Architecture Decision Records; read the ones for an area before designing a change there
 
 ## Tech Stack
 
@@ -104,6 +105,18 @@ deploy/             # Kamal 2 deployment config (deploys run from CI only, see R
 - **Client IP**: DRF throttles read the client address `NUM_PROXIES` (env, default 2: the ALB, then kamal-proxy) entries from the right of X-Forwarded-For, so client-sent entries are ignored. It must equal the number of proxies in front of the app that append to that header.
 - **Runtime settings**: Country lists (`SMS_SUPPORTED_COUNTRY_CODES`, `BLACKLISTED_COUNTRY_CODES`) and SMS/OTP limits are django-constance settings in the database, edited in admin at `/admin/constance/config/` without a restart. Read them via `constance.config`, not `django.conf.settings`. Their env vars only seed the value on first read. Cached in Redis (`constance` cache, fail-soft via `utils.cache.FailSoftRedisCache`); admin edits show at once, out-of-band DB edits within 5 minutes. In tests, set them on the autouse `config` fixture. See `docs/runtime-config.md`.
 - **Health checks**: `/up` is the container liveness probe (no dependencies). `/status/` and `/status/celery/` (django-health-check, subsets in `connectid/health_checks.py`) are for the status page; `HEALTH_CHECK_TOKENS` gates them (`Authorization: Bearer <token>` header or `?token=`), answering 404 otherwise.
+
+## Architecture Decision Records
+
+ADRs live in `docs/adr/`. Start a new one from `docs/adr/_template.md`, numbered after the highest existing file, and add a row for it to the table in `docs/adr/README.md`.
+
+Write ADRs for significant decisions only. A decision is significant when it is costly or disruptive to reverse, or when it shapes how the rest of the system is built. Examples: identity and authentication (phone-based accounts, OAuth/OIDC, session tokens, app integrity); how OTPs are sent and verified; rate limiting and abuse controls; data storage and retention; new infrastructure or major dependencies; public API contracts, versioning and error codes the app relies on; and cross-cutting concerns such as security logging, deployment or scaling. If you're unsure whether a decision meets this bar, write the ADR and let the reviewers decide whether to keep it.
+
+- Before designing a change, read the ADRs that touch that area.
+- Cite them as `ADR-NNNN` in code comments, PR descriptions and conversations.
+- If your proposal contradicts an ADR, say so explicitly ("Contradicts ADR-0002 because …") rather than silently overriding it.
+- Ask before editing an accepted ADR. Reversing a decision means writing a new ADR that supersedes it.
+- To record a decision, run `/create-adr`.
 
 ## Testing
 
