@@ -25,6 +25,9 @@ dependencies = [
     "google-auth==2.63.0",
     "google-cloud-bigquery>=3.47.0",
     "gunicorn==27.0.1",
+    # v0.2.0, by the archive of its commit, not a git URL, so uv.lock records its sha256: pip installs with hashes, as
+    # the Security Audit workflow's pip-audit does, and can't hash a git checkout.
+    "identity-protocols @ https://github.com/dimagi/identity-protocols/archive/4e7ec7f11e852d1804030e006f2d334fc30a0e83.tar.gz",
     "phonenumberslite==9.0.44",
     "psycopg2==2.9.13",
     "redis==8.1.0",
@@ -37,6 +40,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "factory-boy==3.3.3",
+    "moto[sqs]==5.2.7",
     "pre-commit==4.7.0",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
