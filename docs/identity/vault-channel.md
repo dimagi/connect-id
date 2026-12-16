@@ -71,6 +71,16 @@ change to its history. A free-text note stays in PersonalID and is never logged.
 | Ledger | Delete the vault entries these enrolments made | For a withdrawn consent: one `delete_entry` per distinct vault key |
 | Ledger | Drain the outbox dead-letter queue | Once the cause of its messages is fixed. The drain logs what it applied and left |
 
+## Management commands
+
+Each takes `--admin <username>`, an active PersonalID superuser, who issues its commands to the vault and is named
+in the admin history and the security log.
+
+| Command | What it does |
+|---|---|
+| `create_identity_application --tenant-ref … --external-ref … --name … [--vault …]` | Provisions a tenant and an Application, made once per external ref. A new vault gets `create_vault`; an existing one of the tenant's gets `register_application` |
+| `rotate_transport_key <kid> --reason … [--note …]` | Retires a transport key after a compromise and sends `rotate_transport_key`. Until the vault publishes the next key, the Application config shows none, so callouts are unavailable |
+
 ## What gets logged
 
 | Line | Level | When |

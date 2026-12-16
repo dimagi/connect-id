@@ -7,11 +7,17 @@ from identity import services
 from identity.factories import (
     ApplicationFactory,
     ApplicationMemberFactory,
+    IdentityClientFactory,
+    TenantFactory,
+    TransportKeyFactory,
     VaultFactory,
 )
 from identity.models import (
     NOTE_LENGTH,
+    Application,
     ApplicationStatus,
+    CommandState,
+    Tenant,
     VaultCommand,
     VaultState,
 )
@@ -172,3 +178,123 @@ class TestMembers:
         assert (member.revoked_at, member.revoke_reason, member.uaid) == (None, "", uaid)
         with pytest.raises(services.IdentityChangeRefused, match="MEMBER_ACTIVE"):
             services.reinstate_member(member, actor=admin_user)
+
+
+class TestProvisioning:
+    def test_a_tenant_is_made_once_per_creator_and_ref(self, admin_user, security_log):
+        tenant, created = services.provision_tenant(external_ref="connect:org:7", name="Org", actor=admin_user)
+        again, created_again = services.provision_tenant(external_ref="connect:org:7", name="Org", actor=admin_user)
+        client_tenant, _ = services.provision_tenant(
+            external_ref="connect:org:7", name="Org", client=IdentityClientFactory()
+        )
+
+        assert (created, created_again, again) == (True, False, tenant)
+        assert client_tenant != tenant
+        assert admin_events(security_log) == [
+            {
+                "event": "identity_admin_action",
+                "action": "provision_tenant",
+                "actor_id": admin_user.pk,
+                "tenant_id": tenant.tenant_id,
+            }
+        ]
+
+    def test_a_new_application_gets_a_vault_that_asks_for_keys(self, admin_user, settings):
+        settings.IDENTITY_VAULT_ENVIRONMENT = "production"
+        tenant = TenantFactory()
+
+        application, created = services.provision_application(
+            services.ApplicationRequest(tenant, "connect:opportunity:1", "Opp"), actor=admin_user
+        )
+
+        assert created
+        assert application.status == ApplicationStatus.PROVISIONING
+        vault = application.vault
+        assert (vault.tenant, vault.state, vault.environment) == (tenant, VaultState.PENDING_KEYS, "production")
+        command = VaultCommand.objects.get()
+        assert (command.command, command.state, command.issued_by_user) == (
+            "create_vault",
+            CommandState.PENDING,
+            admin_user,
+        )
+        assert command.args == {
+            "vault_id": vault.vault_id,
+            "applications": [{"application_id": application.application_id, "id_schemes": ["uk-1"]}],
+        }
+
+    def test_an_application_on_an_existing_vault_is_on_at_once(self, admin_user):
+        vault = VaultFactory(state=VaultState.ACTIVE)
+
+        application, _ = services.provision_application(
+            services.ApplicationRequest(vault.tenant, "connect:opportunity:2", "Opp", vault), actor=admin_user
+        )
+
+        assert (application.vault, application.status) == (vault, ApplicationStatus.ON)
+        command = VaultCommand.objects.get()
+        assert command.command == "register_application"
+        assert command.args == {
+            "vault_id": vault.vault_id,
+            "application_id": application.application_id,
+            "id_schemes": ["uk-1"],
+        }
+
+    @pytest.mark.parametrize("state, other_tenant", [(VaultState.PENDING_KEYS, False), (VaultState.ACTIVE, True)])
+    def test_only_the_tenants_active_vault_can_be_shared(self, admin_user, state, other_tenant):
+        vault = VaultFactory(state=state)
+        tenant = TenantFactory() if other_tenant else vault.tenant
+
+        with pytest.raises(services.IdentityChangeRefused, match="VAULT_UNAVAILABLE"):
+            services.provision_application(services.ApplicationRequest(tenant, "r", "n", vault), actor=admin_user)
+
+        assert not Application.objects.exists()
+
+    def test_a_replay_returns_the_same_application(self, admin_user):
+        tenant = TenantFactory()
+        request = services.ApplicationRequest(tenant, "connect:opportunity:3", "n")
+        first, _ = services.provision_application(request, actor=admin_user)
+
+        again, created = services.provision_application(request, actor=admin_user)
+
+        assert (again, created) == (first, False)
+        assert VaultCommand.objects.count() == 1
+
+    def test_a_replay_naming_another_tenant_is_a_conflict(self, admin_user):
+        services.provision_application(
+            services.ApplicationRequest(TenantFactory(), "connect:opportunity:4", "n"), actor=admin_user
+        )
+
+        with pytest.raises(services.IdentityChangeRefused, match="CONFLICT"):
+            services.provision_application(
+                services.ApplicationRequest(TenantFactory(), "connect:opportunity:4", "n"), actor=admin_user
+            )
+
+        assert Tenant.objects.count() == 2
+
+
+class TestRotateTransportKey:
+    def test_rotating_a_key_retires_it_and_tells_the_vault(self, admin_user, security_log):
+        key = TransportKeyFactory()
+
+        command = services.rotate_transport_key(key, services.AdminChange(admin_user, "compromise", "laptop stolen"))
+
+        key.refresh_from_db()
+        assert key.retired_at is not None and key.retire_reason == "compromise"
+        assert command.command == "rotate_transport_key"
+        assert command.args["kid"] == key.kid and command.note == "laptop stolen"
+        assert "laptop stolen" not in security_log.text
+        with pytest.raises(services.IdentityChangeRefused, match="KEY_RETIRED"):
+            services.rotate_transport_key(key, services.AdminChange(admin_user, "compromise"))
+
+    @pytest.mark.parametrize(
+        "change, code",
+        [(("Compromised!", ""), "REASON_INVALID"), (("compromise", "x" * (NOTE_LENGTH + 1)), "NOTE_TOO_LONG")],
+    )
+    def test_a_rotation_takes_a_reason_code_and_a_short_note(self, admin_user, change, code):
+        key = TransportKeyFactory()
+
+        with pytest.raises(services.IdentityChangeRefused, match=code):
+            services.rotate_transport_key(key, services.AdminChange(admin_user, *change))
+
+        key.refresh_from_db()
+        assert key.retired_at is None
+        assert not VaultCommand.objects.exists()

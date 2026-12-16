@@ -14,6 +14,8 @@ import re
 import uuid
 from typing import NamedTuple
 
+from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from identity_protocols.errors import IdError, ProtocolError
 from identity_protocols.ids import parse_id
@@ -24,11 +26,15 @@ from identity.models import (
     NOTE_LENGTH,
     REASON_CODE_LENGTH,
     ActionType,
+    Application,
     ApplicationStatus,
     IdentityAction,
+    Tenant,
+    Vault,
     VaultCommand,
     VaultState,
 )
+from identity.timestamps import format_timestamp
 from users.models import ConnectUser
 from utils.security_log import IDENTITY_ADMIN_ACTION, log_security_event
 
@@ -235,3 +241,139 @@ def _create_vault_args(vault):
 def _log(action, actor, **ids):
     if actor is not None:
         log_security_event(IDENTITY_ADMIN_ACTION, logging.INFO, action=action, actor_id=actor.pk, **ids)
+
+
+# Provisioning and key rotation, for the management commands.
+
+
+class ApplicationRequest(NamedTuple):
+    """What provisioning an Application takes:
+    - tenant: the tenant it belongs to;
+    - external_ref: the creator's ref for it, such as connect:opportunity:<uuid>;
+    - name;
+    - vault: optionally, an existing vault of the tenant's to share.
+    """
+
+    tenant: Tenant
+    external_ref: str
+    name: str
+    vault: Vault | None = None
+
+
+def provision_tenant(*, external_ref, name, client=None, actor=None):
+    """The tenant for one Connect organisation: made once per creator and `external_ref`.
+    Returns (tenant, created)."""
+    tenant, created = Tenant.objects.get_or_create(
+        created_by=client, external_ref=external_ref, defaults={"name": name}
+    )
+    if created:
+        _log("provision_tenant", actor, tenant_id=tenant.tenant_id)
+    return tenant, created
+
+
+@transaction.atomic
+def provision_application(request, *, client=None, actor=None):
+    """The Application for one Connect opportunity, made once per creator and `external_ref`.
+    Returns (application, created).
+
+    Without a vault, it gets a new one, waiting for its keys, and the vault is told to create them; the
+    Application turns on when they publish. With a vault, which must be the tenant's and active, the Application
+    takes its key and is on at once, and the vault is told of it. A replay naming another tenant or vault is
+    refused with CONFLICT.
+    """
+    existing = _provisioned_before(request, client)
+    if existing is not None:
+        return existing, False
+    if request.vault is None:
+        application = _on_a_new_vault(request, client=client, actor=actor)
+    else:
+        application = _on_a_shared_vault(request, client=client, actor=actor)
+    _log(
+        "provision_application",
+        actor,
+        application_id=application.application_id,
+        vault_id=application.vault.vault_id,
+    )
+    return application, True
+
+
+def _provisioned_before(request, client):
+    """The Application this creator already made for the ref, or None. CONFLICT if it isn't this request's."""
+    existing = Application.objects.filter(created_by=client, external_ref=request.external_ref).first()
+    if existing is None:
+        return None
+    same_tenant = existing.tenant_id == request.tenant.pk
+    same_vault = request.vault is None or existing.vault_id == request.vault.pk
+    if not (same_tenant and same_vault):
+        raise IdentityChangeRefused("CONFLICT")
+    return existing
+
+
+def _on_a_new_vault(request, *, client, actor):
+    vault = Vault.objects.create(tenant=request.tenant, environment=settings.IDENTITY_VAULT_ENVIRONMENT)
+    application = Application.objects.create(
+        vault=vault, name=request.name, external_ref=request.external_ref, created_by=client
+    )
+    issue_command(
+        VaultCommand(
+            vault=vault,
+            command="create_vault",
+            args=_create_vault_args(vault),
+            issued_by_user=actor,
+            issued_by_client=client,
+        )
+    )
+    return application
+
+
+def _on_a_shared_vault(request, *, client, actor):
+    vault = request.vault
+    if vault.tenant_id != request.tenant.pk or vault.state != VaultState.ACTIVE:
+        raise IdentityChangeRefused("VAULT_UNAVAILABLE")
+    application = Application.objects.create(
+        vault=vault,
+        name=request.name,
+        external_ref=request.external_ref,
+        created_by=client,
+        status=ApplicationStatus.ON,
+    )
+    issue_command(
+        VaultCommand(
+            vault=vault,
+            command="register_application",
+            args={
+                "vault_id": vault.vault_id,
+                "application_id": application.application_id,
+                "id_schemes": application.id_schemes,
+            },
+            issued_by_user=actor,
+            issued_by_client=client,
+        )
+    )
+    return application
+
+
+@transaction.atomic
+def rotate_transport_key(key, change):
+    """Rotate a vault's transport key after a compromise: retire this key, and tell the vault, which publishes the
+    next. Its Applications' config shows no key, so callouts are unavailable, until the next one is published.
+    The vault refuses envelopes under the retired key received from `retired_at`, on PersonalID's clock."""
+    check_reason_code(change.reason)
+    check_note(change.note)
+    if key.retired_at is not None:
+        raise IdentityChangeRefused("KEY_RETIRED")
+    key.retired_at = timezone.now()
+    key.retire_reason = change.reason
+    key.save(update_fields=["retired_at", "retire_reason"])
+    command = issue_command(
+        VaultCommand(
+            vault=key.vault,
+            command="rotate_transport_key",
+            args={"vault_id": key.vault.vault_id, "kid": key.kid, "retired_at": format_timestamp(key.retired_at)},
+            issued_by_user=change.actor,
+            reason=change.reason,
+            note=change.note,
+        )
+    )
+    _log("rotate_transport_key", change.actor, kid=key.kid, command_id=command.command_id, reason=change.reason)
+    return command
