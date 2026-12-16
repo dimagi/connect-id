@@ -36,6 +36,13 @@ NOT_DEPLOYED = {
     "DEFAULT_FILE_STORAGE_BACKEND",
     "EMAIL_OTP_VALIDITY_SECONDS",
     "FCM_HTTP_TIMEOUT_SECONDS",
+    # Development only (settings refuses it without DEBUG)
+    "IDENTITY_SQS_ENDPOINT_URL",
+    # Unset until the vault's queues exist and PersonalID's role may use them. Then they go in the secret, since
+    # each holds the vault account's ID.
+    "IDENTITY_VAULT_INBOX_URL",
+    "IDENTITY_VAULT_OUTBOX_DLQ_URL",
+    "IDENTITY_VAULT_OUTBOX_URL",
     "NUM_PROXIES",
     "PLAYSTORE_INTEGRITY_DISABLED",
     "RATE_LIMIT_REDIS_URL",

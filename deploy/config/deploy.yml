@@ -31,6 +31,8 @@ env:
     GOOGLE_CLIENT_ID: '110472826955406601952'
     GOOGLE_CLIENT_X509_CERT_URL: 'https://www.googleapis.com/robot/v1/metadata/x509/connectid%40commcare-a57e4.iam.gserviceaccount.com'
     GOOGLE_PROJECT_ID: 'commcare-a57e4'
+    IDENTITY_VAULT_ENVIRONMENT: 'production'
+    IDENTITY_VAULT_REGION: 'eu-west-1'
     OCS_CULTURAL_NAME_BOT_ID: '62c71ed1-3baa-4dd0-8efc-17cf802e0a1a'
     RICH_MESSAGING_ENABLED: 'True'
     SUPERSET_UPLOAD_BASE_URL: 'https://connect-superset.dimagi.com'

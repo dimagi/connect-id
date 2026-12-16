@@ -381,6 +381,18 @@ if PLAYSTORE_INTEGRITY_DISABLED and not DEBUG:
     raise ImproperlyConfigured("PLAYSTORE_INTEGRITY_DISABLED requires DEBUG=True.")
 
 CONNECT_DISABLED = env.bool("CONNECT_DISABLED", default=False)
+
+# Identity Services: the vault's queues (identity.sqs). With the queue URLs unset, the identity app sends nothing
+# and its outbox drain does nothing. The URLs hold the vault account's ID, so production keeps them in Secrets Manager.
+IDENTITY_VAULT_ENVIRONMENT = env("IDENTITY_VAULT_ENVIRONMENT", default="local")
+IDENTITY_VAULT_REGION = env("IDENTITY_VAULT_REGION", default="eu-west-1")
+IDENTITY_VAULT_INBOX_URL = env("IDENTITY_VAULT_INBOX_URL", default="")
+IDENTITY_VAULT_OUTBOX_URL = env("IDENTITY_VAULT_OUTBOX_URL", default="")
+IDENTITY_VAULT_OUTBOX_DLQ_URL = env("IDENTITY_VAULT_OUTBOX_DLQ_URL", default="")
+# A local SQS endpoint, such as a moto server, in place of AWS's.
+IDENTITY_SQS_ENDPOINT_URL = env("IDENTITY_SQS_ENDPOINT_URL", default="")
+if IDENTITY_SQS_ENDPOINT_URL and not DEBUG:
+    raise ImproperlyConfigured("IDENTITY_SQS_ENDPOINT_URL requires DEBUG=True.")
 # Accept messages, with or without attachments, on messaging/create_message/. Off until storage and
 # expiry are live.
 RICH_MESSAGING_ENABLED = env.bool("RICH_MESSAGING_ENABLED", default=False)
