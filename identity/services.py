@@ -2,14 +2,42 @@
 checked and logged one way.
 
 Every check a change needs is made here, and a refusal is always `IdentityChangeRefused`, with a code; callers may
-show it in friendlier words.
+show it in friendlier words. A change made by a PersonalID admin (`actor`) is logged to `connectid.security` as
+`identity_admin_action`, with the action, the IDs it touched and its reason code. Free text, such as a
+command's note, stays in PersonalID and never reaches the log. Callers in admin also write Django's `LogEntry`.
+
+See docs/identity/vault-channel.md.
 """
 
+import logging
+import re
 import uuid
+from typing import NamedTuple
 
-from identity_protocols.errors import ProtocolError
+from django.utils import timezone
+from identity_protocols.errors import IdError, ProtocolError
+from identity_protocols.ids import parse_id
+from identity_protocols.schemas import is_valid, schema
 
 from identity import inbox, tasks
+from identity.models import (
+    NOTE_LENGTH,
+    REASON_CODE_LENGTH,
+    ActionType,
+    ApplicationStatus,
+    IdentityAction,
+    VaultCommand,
+    VaultState,
+)
+from users.models import ConnectUser
+from utils.security_log import IDENTITY_ADMIN_ACTION, log_security_event
+
+# A reason an admin gives, such as incident or removal_runbook. It is logged, so it is a code, never free text.
+REASON_CODE = rf"[a-z][a-z0-9_.-]{{0,{REASON_CODE_LENGTH - 1}}}"
+# The reasons a delete may give, from identity-protocols' common schema. An admin's delete gives one too.
+DELETE_REASONS = tuple(schema("common")["$defs"]["delete_reason"]["enum"])
+# The statuses an admin may set. An Application leaves `provisioning` only when its keys publish.
+ADMIN_STATUSES = (ApplicationStatus.ON, ApplicationStatus.DRAINING, ApplicationStatus.OFF)
 
 
 class IdentityChangeRefused(Exception):
@@ -20,6 +48,42 @@ class IdentityChangeRefused(Exception):
         super().__init__(code)
         self.code = code
         self.detail = detail
+
+
+class AdminChange(NamedTuple):
+    """Who made an admin change and why: the PersonalID admin, a reason code, which is logged, and a free-text note,
+    which is kept with the change and never logged."""
+
+    actor: ConnectUser
+    reason: str
+    note: str = ""
+
+
+def check_reason_code(reason):
+    if not isinstance(reason, str) or not re.fullmatch(REASON_CODE, reason):
+        raise IdentityChangeRefused("REASON_INVALID")
+
+
+def check_note(note):
+    if len(note) > NOTE_LENGTH:
+        raise IdentityChangeRefused("NOTE_TOO_LONG")
+
+
+def check_modalities(modalities):
+    """A list of capture values, each matching the config schema's modality."""
+    if not isinstance(modalities, list):
+        raise IdentityChangeRefused("MODALITIES_INVALID")
+    for position, modality in enumerate(modalities, start=1):
+        if not is_valid("config.v1", modality, definition="modality"):
+            raise IdentityChangeRefused("MODALITIES_INVALID", detail=position)
+
+
+def check_vault_key(application, vault_key):
+    """Check a vault key for the Application as the ID loop does: its syntax, a scheme it allows, and its parse."""
+    try:
+        parse_id(vault_key, application.id_schemes)
+    except IdError as error:
+        raise IdentityChangeRefused(error.code, detail=error.step) from None
 
 
 def issue_command(vault_command):
@@ -54,3 +118,120 @@ def queue_flag_notice(rejection):
         rejection.flag_id = flag_id
         rejection.save(update_fields=["flag_id"])
     tasks.send_on_commit(tasks.send_flag_notice, rejection.pk)
+
+
+def retry_create_vault(vault, *, actor):
+    """Ask a vault still waiting for its keys to create them, again. Safe to repeat: the vault creates a vault's
+    keys only once, and a repeat publishes the same key again."""
+    if vault.state != VaultState.PENDING_KEYS:
+        raise IdentityChangeRefused("VAULT_NOT_PENDING_KEYS")
+    command = issue_command(
+        VaultCommand(vault=vault, command="create_vault", args=_create_vault_args(vault), issued_by_user=actor)
+    )
+    _log("retry_create_vault", actor, vault_id=vault.vault_id, command_id=command.command_id)
+    return command
+
+
+def delete_entry(application, vault_key, change):
+    """Delete a vault entry by its full vault key, from admin. The delete rate limit doesn't count it, and a vault
+    operator can undo it within 72 hours.
+
+    There is no case check for now: the check guards against a delete aimed at the wrong entry, not
+    against an attacker, and an admin names the entry by its full key, after seeing its enrolment."""
+    check_vault_key(application, vault_key)
+    if change.reason not in DELETE_REASONS:
+        raise IdentityChangeRefused("REASON_INVALID")
+    check_note(change.note)
+    command = issue_command(
+        VaultCommand(
+            vault=application.vault,
+            command="delete_entry",
+            args={
+                "vault_id": application.vault.vault_id,
+                "application_id": application.application_id,
+                "vault_key": vault_key,
+                "reason": change.reason,
+            },
+            issued_by_user=change.actor,
+            reason=change.reason,
+            note=change.note,
+        )
+    )
+    _log(
+        "delete_entry",
+        change.actor,
+        application_id=application.application_id,
+        command_id=command.command_id,
+        reason=change.reason,
+    )
+    return command
+
+
+def enrolment_of(application, vault_key):
+    """The ledger row of the enrolment that created this vault key in the Application's vault, if PersonalID has
+    it. Looked up by the full key, never the slug."""
+    return IdentityAction.objects.filter(
+        vault_id=application.vault_id, vault_key=vault_key, type=ActionType.ENROLL
+    ).first()
+
+
+def set_application_status(application, status, *, reason, actor):
+    """Set an Application on, draining or off. Phones see it at their next config sync."""
+    check_reason_code(reason)
+    if status not in ADMIN_STATUSES:
+        raise IdentityChangeRefused("STATUS_NOT_SETTABLE")
+    if application.status == ApplicationStatus.PROVISIONING:
+        raise IdentityChangeRefused("APPLICATION_PROVISIONING")
+    application.status = status
+    application.status_changed_at = timezone.now()
+    application.save(update_fields=["status", "status_changed_at"])
+    _log("set_application_status", actor, application_id=application.application_id, status=status, reason=reason)
+
+
+def set_capture_values(application, modalities, *, actor):
+    """Set the Application's capture values, each checked against the config schema's modality."""
+    check_modalities(modalities)
+    application.modalities = modalities
+    application.save(update_fields=["modalities"])
+    _log("set_capture_values", actor, application_id=application.application_id)
+
+
+def revoke_member(member, *, reason, actor):
+    """Revoke a membership, as Connect does when it suspends a worker. Uploads are still accepted for 14 days."""
+    check_reason_code(reason)
+    if member.revoked_at is not None:
+        raise IdentityChangeRefused("MEMBER_REVOKED")
+    member.revoked_at = timezone.now()
+    member.revoke_reason = reason
+    member.save(update_fields=["revoked_at", "revoke_reason"])
+    _log("revoke_member", actor, application_id=member.application.application_id, uaid=member.uaid, reason=reason)
+
+
+def reinstate_member(member, *, actor):
+    """Reinstate a revoked membership, keeping its uaid."""
+    if member.revoked_at is None:
+        raise IdentityChangeRefused("MEMBER_ACTIVE")
+    member.revoked_at = None
+    member.revoke_reason = ""
+    member.save(update_fields=["revoked_at", "revoke_reason"])
+    _log("reinstate_member", actor, application_id=member.application.application_id, uaid=member.uaid)
+
+
+def log_admin_action(action, actor, **ids):
+    """Log an admin action that changes no row here, such as draining the outbox's dead-letter queue."""
+    _log(action, actor, **ids)
+
+
+def _create_vault_args(vault):
+    return {
+        "vault_id": vault.vault_id,
+        "applications": [
+            {"application_id": application.application_id, "id_schemes": application.id_schemes}
+            for application in vault.applications.order_by("pk")
+        ],
+    }
+
+
+def _log(action, actor, **ids):
+    if actor is not None:
+        log_security_event(IDENTITY_ADMIN_ACTION, logging.INFO, action=action, actor_id=actor.pk, **ids)

@@ -54,6 +54,23 @@ ends and leaves its messages for the next run.
 Withdrawals follow the vault's clock, not arrival order: an event that isn't newer than the newest recorded for its
 vault key changes nothing.
 
+## Admin functions
+
+In Django admin, for superusers. Each calls `identity/services.py`, which checks the change, refuses it with
+`IdentityChangeRefused` and a code, or logs it as `identity_admin_action` with a reason code. Admin also writes the
+change to its history. A free-text note stays in PersonalID and is never logged.
+
+| Where | Function | What it does |
+|---|---|---|
+| Vaults | Ask again for the keys of vaults still waiting for them | Sends `create_vault` again. Safe to repeat |
+| Applications | Set the status: on, draining or off | `draining` still takes uploads |
+| Applications | Edit the capture values | Checked against the config schema's modality |
+| Applications | Delete a vault entry by its vault key | Sends `delete_entry`. The vault's delete rate limit doesn't count it, and an operator can undo it within 72 hours |
+| Application members | Revoke | Uploads are still accepted for 14 days |
+| Application members | Reinstate, keeping the uaid | |
+| Ledger | Delete the vault entries these enrolments made | For a withdrawn consent: one `delete_entry` per distinct vault key |
+| Ledger | Drain the outbox dead-letter queue | Once the cause of its messages is fixed. The drain logs what it applied and left |
+
 ## What gets logged
 
 | Line | Level | When |
@@ -62,6 +79,7 @@ vault key changes nothing.
 | `identity: <task> not queued for <pk>; the re-send task will send it` | WARNING | The Celery broker was down when the transaction committed |
 | `identity outbox drain: applied=<n> left=<n>` | INFO | Each drain run |
 | `identity_outbox_unapplied` | WARNING, `connectid.security` | A message wasn't applied: its IDs and the reason, never its contents |
+| `identity_admin_action` | INFO, `connectid.security` | An admin function changed identity data |
 
 SQS errors are logged by their class and code only, since their text names the vault's account.
 See [security-logging.md](../security-logging.md) for the security events' fields.

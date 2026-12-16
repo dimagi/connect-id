@@ -1,0 +1,31 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url 'admin:identity_identityaction_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  {% if configured %}
+    <p>
+      A message PersonalID fails to apply 5 times moves from the vault's outbox to its dead-letter queue, which keeps
+      it for 7 days. Once the cause is fixed, drain the queue here, rather than redriving it: each message is checked
+      and applied as the outbox's are, and deleted once applied. Any that still can't be applied stay on the queue,
+      logged as <code>identity_outbox_unapplied</code>, and the drain logs how many it applied and left.
+    </p>
+    <form method="post">{% csrf_token %}
+      <div class="submit-row">
+        <input type="submit" value="Drain the dead-letter queue" class="default">
+        <a href="{% url 'admin:identity_identityaction_changelist' %}" class="closelink">Cancel</a>
+      </div>
+    </form>
+  {% else %}
+    <p>The outbox's dead-letter queue isn't configured (IDENTITY_VAULT_OUTBOX_DLQ_URL).</p>
+  {% endif %}
+</div>
+{% endblock %}
