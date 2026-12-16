@@ -149,6 +149,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       LOG_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    outputs:
+      # The job succeeds even when the re-check skips every step, so this, not the job's result, says a deploy happened
+      deployed: ${{ steps.deploy.outcome }}
+      slack_ts: ${{ steps.slack.outputs.ts }}
     steps:
       # The check job ran before this one waited its turn in the queue. Ask again now that it is this run's turn:
       # a newer commit may have landed, or gone out, in the meantime. Every later step is gated on this.
@@ -376,6 +380,42 @@ jobs:
                   ]
                 }
               ]
+            }
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN}}
+
+  # Starts QA's quick PersonalID mobile checks (sign-up, profile view, recovery email, about 10 min) on BrowserStack.
+  qa-mobile-core:
+    name: Trigger QA mobile core suite
+    needs: deploy
+    # always(): once kamal has deployed, the new code is live even if a later bookkeeping step failed the job
+    if: ${{ always() && needs.deploy.outputs.deployed == 'success' && (inputs.environment || 'production') == 'production' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions: {}
+    steps:
+      # No wait for the site to serve: kamal deploy returns only after the new container passes its health check
+      - name: Dispatch maestro_mobile.yaml
+        env:
+          GH_TOKEN: ${{ secrets.QA_SUITE_DISPATCH_TOKEN }}
+        run: |
+          gh workflow run maestro_mobile.yaml \
+            --repo dimagi/dimagi-qa-ccc \
+            --ref main \
+            -f environment=prod \
+            -f source=post-deploy \
+            -f suite=core
+
+      - name: Notify QA trigger failure
+        if: ${{ failure() }}
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          channel-id: 'C09HWCJSVJ6'
+          payload: |
+            {
+              "thread_ts": "${{ needs.deploy.outputs.slack_ts }}",
+              "text": ":warning: Deploy succeeded, but triggering the QA mobile core suite failed. <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Deploy Run>"
             }
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN}}
