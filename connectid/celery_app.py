@@ -40,4 +40,12 @@ app.conf.beat_schedule = {
         "task": "users.tasks.clear_expired_oauth_tokens",
         "schedule": crontab(day_of_week="sun", hour=2, minute=0),
     },
+    # Identity Services. Each identity task expires when its next run is due, so a run that hasn't started by
+    # then is dropped rather than piling up behind a busy worker.
+    # Commands and flag notices still unsent a minute after they were queued.
+    "resend_unsent_vault_messages": {
+        "task": "identity.tasks.resend_unsent_vault_messages",
+        "schedule": timedelta(minutes=1),
+        "options": {"expires": 60},
+    },
 }

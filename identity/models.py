@@ -669,8 +669,9 @@ class SubmissionRejection(VaultScoped):
     application = models.ForeignKey(
         Application, on_delete=models.PROTECT, null=True, blank=True, related_name="rejections"
     )
-    # Kept only if it passes the ID loop's step 1.
+    # Each kept only if it has an ID's syntax. A flag notice carries both.
     claimed_action_id = models.CharField(max_length=COMPOSITE_ID_LENGTH, null=True, blank=True)
+    claimed_vault_key = models.CharField(max_length=COMPOSITE_ID_LENGTH, null=True, blank=True)
     type = models.CharField(max_length=CHOICE_LENGTH, choices=ActionType.choices, null=True, blank=True)
     code = models.CharField(max_length=CODE_LENGTH)
     flagged = models.BooleanField(default=False)

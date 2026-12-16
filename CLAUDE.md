@@ -58,6 +58,7 @@ deploy/             # Kamal 2 deployment config (deploys run from CI only, see R
 - `docs/runtime-config.md` - Settings editable in Django admin without a restart (country blocks, SMS limits), and how to add one
 - `docs/security-logging.md` - Security events (failed logins, refusals, account changes): fields, the event list, and how to add one
 - `docs/otp-flows.md` - Every OTP send/confirm endpoint, the device model behind it, auth per caller, and rate-limit/attempt rules
+- `docs/identity/vault-channel.md` - PersonalID's SQS channel to the identity vault: what it sends, what it applies from the outbox, retries and dead letters, and what's logged
 
 ## Tech Stack
 

@@ -528,7 +528,7 @@ class TestOtherConstraints:
     def test_an_identity_client_may_provision(self, command):
         VaultCommandFactory(command=command, issued_by_user=None, issued_by_client=IdentityClientFactory())
 
-    @pytest.mark.parametrize("command", ["delete_entry", "retire_transport_key"])
+    @pytest.mark.parametrize("command", ["delete_entry", "rotate_transport_key"])
     def test_only_an_admin_may_issue_other_commands(self, command):
         VaultCommandFactory(command=command)
         with refused():
