@@ -128,3 +128,4 @@ All config via env vars (see `.env_template`). Key ones:
 - `SENTRY_DSN` - Error tracking
 - `HEALTH_CHECK_TOKENS` - Comma-separated tokens required on `/status/` as `Authorization: Bearer <token>` or `?token=` (open when unset)
 - `MAPBOX_ACCESS_TOKEN` - Geolocation/country code detection
+- `IDENTITY_VAULT_INBOX_URL`, `IDENTITY_VAULT_OUTBOX_URL`, `IDENTITY_VAULT_OUTBOX_DLQ_URL` - The identity vault's SQS queues (`identity/sqs.py`). Unset, nothing is sent to the vault and the outbox drain does nothing. `IDENTITY_VAULT_REGION` and `IDENTITY_VAULT_ENVIRONMENT` say where the vault is. `IDENTITY_SQS_ENDPOINT_URL` (DEBUG only) points them at a local SQS, such as a moto server; tests use moto through the `vault_queues` fixture
