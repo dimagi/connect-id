@@ -32,11 +32,36 @@ The vault processes each message once, by its ID, so sending one twice is harmle
   failure.
 - A command's issuer is a PersonalID user's or identity client's primary key, never a username.
 
+## The outbox
+
+`identity/outbox.py`. `drain_vault_outbox` (Celery beat, every 30 seconds) receives up to 10 messages at a time
+for at most 20 seconds, under a lock, so runs never overlap. Each message is applied in its own transaction and
+deleted once that commits. Applying is idempotent by the message's ID, so one delivered twice changes nothing.
+
+| Message | What PersonalID does |
+|---|---|
+| `action_result` | Stores the vault's result (`ActionResult`) and moves the ledger row to `processed` or `rejected`. A different second result keeps the first and flags the row `RESULT_CONFLICT` |
+| `command_result` | Moves the command to `acknowledged` or `failed`. An admin delete's `ok` withdraws its vault key |
+| `transport_key_published` | Stores the key. A vault's first key activates it and turns on its `provisioning` Applications |
+| `entry_reinstated` | Records an operator's undo of a delete, and clears the vault key's withdrawal |
+| `vault_removed` | Marks the vault removed. Its rows are kept |
+
+A message that isn't applied stays on the queue: one that fails its checks, names something PersonalID doesn't
+know, conflicts with what PersonalID holds, or whose apply raised. After 5 receives SQS moves it to the dead-letter
+queue, whose depth alarms, so nothing is dropped silently. On an SQS error or a lost database connection, the run
+ends and leaves its messages for the next run.
+
+Withdrawals follow the vault's clock, not arrival order: an event that isn't newer than the newest recorded for its
+vault key changes nothing.
+
 ## What gets logged
 
 | Line | Level | When |
 |---|---|---|
 | `identity vault send failed: <ids> <error>; it stays unsent` | WARNING; ERROR, which reaches Sentry, for a missing grant or queue | SQS didn't take a message |
 | `identity: <task> not queued for <pk>; the re-send task will send it` | WARNING | The Celery broker was down when the transaction committed |
+| `identity outbox drain: applied=<n> left=<n>` | INFO | Each drain run |
+| `identity_outbox_unapplied` | WARNING, `connectid.security` | A message wasn't applied: its IDs and the reason, never its contents |
 
 SQS errors are logged by their class and code only, since their text names the vault's account.
+See [security-logging.md](../security-logging.md) for the security events' fields.

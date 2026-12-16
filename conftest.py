@@ -26,7 +26,7 @@ def production_behaviour(settings, tmp_path):
     """Tests exercise the production code paths whatever the developer's .env says.
 
     The exceptions: each file storage bucket is pointed at its own temp directory so no test touches
-    S3, and the rate limit and throttle caches are emptied in-memory caches so no test needs Redis. The
+    S3, and the rate limit, throttle and lock caches are emptied in-memory caches so no test needs Redis. The
     identity vault's queues are unset, so no test reaches SQS; identity's `vault_queues` fixture sets them to moto's.
     Tests of the opt-outs turn them on themselves.
     """
@@ -42,9 +42,11 @@ def production_behaviour(settings, tmp_path):
         **settings.CACHES,
         "rate_limit": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "rate_limit"},
         "throttle": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "throttle"},
+        "locks": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "locks"},
     }
     caches["rate_limit"].clear()
     caches["throttle"].clear()
+    caches["locks"].clear()
     settings.STORAGES = {
         **settings.STORAGES,
         **{

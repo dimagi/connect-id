@@ -20,7 +20,7 @@ The same fields are on the log record as `security_event`.
 | `user_id` | The account the event is about, when it is known |
 | `actor_id` | The signed-in caller, when there is one and it is not `user_id` (an admin unlocking an account) |
 | `username` | The username a failed login gave. It is what the caller sent, so it may match no account |
-| `reason` | Why it was refused: one of our error codes (`INVALID_TOKEN`, `LOCKED_ACCOUNT`…), or DRF's (`not_authenticated`, `permission_denied`…) |
+| `reason` | Why it was refused: one of our error codes (`INVALID_TOKEN`, `LOCKED_ACCOUNT`…), or DRF's (`not_authenticated`, `permission_denied`…); for identity events, why a message wasn't applied |
 | `route` | The URL pattern, as on the request line. Never the path |
 | `ip` | The client's address |
 | `request_id` | The ID on the request's `connectid.requests` line. Events from one request share it |
@@ -53,6 +53,7 @@ Refusals and failures are WARNING. Things that succeeded are INFO.
 | `account_recovered` | INFO | Recovery finished: the account has a new password, and a new device if the phone changed |
 | `recovery_pin_changed` | INFO | The user set a new backup code |
 | `password_changed` | INFO | The user changed their password |
+| `identity_outbox_unapplied` | WARNING | A message from the identity vault's outbox, or its dead-letter queue, was not applied and stays on the queue. Has `reason` (a code, or the error's class) and the message's IDs: `message_id` and, once the message passes its checks, whichever of `type`, `action_id`, `command_id`, `vault_id` and `kid` it has. Never its contents |
 
 Every 401 and 403 response has at least one event. A request that is refused with another status has one only
 if it is in the table (a wrong backup code, a bad health check token, a failed OAuth password grant).

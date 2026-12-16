@@ -315,6 +315,15 @@ CACHES = {
         "KEY_PREFIX": "throttle",
         "OPTIONS": {"socket_connect_timeout": 1, "socket_timeout": 1},
     },
+    # Locks that span workers and hosts, such as the one that keeps identity's outbox drains from overlapping
+    # (identity.outbox.run_drain). Not fail-soft: if Redis is down, a run that needs its lock fails rather than
+    # running unguarded.
+    "locks": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": env("RATE_LIMIT_REDIS_URL", default=CELERY_BROKER_URL),
+        "KEY_PREFIX": "lock",
+        "OPTIONS": {"socket_connect_timeout": 1, "socket_timeout": 1},
+    },
     # In front of the runtime settings (django-constance) in the database. Shared, so an admin edit reaches
     # every process at once. If Redis is down, reads go to the database instead (utils.cache).
     "constance": {

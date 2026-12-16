@@ -5,9 +5,32 @@ from celery import shared_task
 from django.db import transaction
 from kombu.exceptions import OperationalError as KombuOperationalError
 
-from identity import inbox
+from identity import inbox, outbox, sqs
 
 logger = logging.getLogger(__name__)
+
+
+@shared_task
+def drain_vault_outbox():
+    """Drain the vault's outbox, applying each message. Does nothing, and logs that, while the outbox's
+    URL is unset."""
+    queue = sqs.outbox()
+    if queue is None:
+        logger.info("identity outbox drain: not configured")
+        return None
+    return outbox.run_drain("outbox", queue)
+
+
+@shared_task
+def drain_vault_outbox_dlq():
+    """Drain the outbox's dead-letter queue the same way, when an admin asks. Nobody redrives it by hand: that needs
+    the right to send to the outbox, which carries key-publication authority, since a published key activates a
+    vault."""
+    queue = sqs.outbox_dlq()
+    if queue is None:
+        logger.info("identity outbox DLQ drain: not configured")
+        return None
+    return outbox.run_drain("outbox DLQ", queue)
 
 
 @shared_task
