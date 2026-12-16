@@ -23,6 +23,8 @@ from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration, ignore_logger_for_events
 from sentry_sdk.integrations.redis import RedisIntegration
 
+from identity.sentry import before_send as identity_before_send
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -344,6 +346,10 @@ SENTRY_DATA_COLLECTION = {
     "url_query_params": _SENTRY_DENYLIST,
     "stack_frame_variables": {"mode": "denylist"},
 }
+# Identity events (a stack through the identity app or identity-protocols, or a request under /admin/identity/) lose
+# their frame variables, request body and query string, and a database error's message becomes its class and
+# constraint. Other events pass unchanged. See identity/sentry.py.
+SENTRY_BEFORE_SEND = identity_before_send
 
 if SENTRY_DSN:
     ignore_logger_for_events("django.security.DisallowedHost")
@@ -365,6 +371,7 @@ if SENTRY_DSN:
         environment=SENTRY_ENVIRONMENT,
         traces_sampler=traces_sampler,
         data_collection=SENTRY_DATA_COLLECTION,
+        before_send=SENTRY_BEFORE_SEND,
     )
 
 SECRET_KEY = env(

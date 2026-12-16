@@ -1,0 +1,75 @@
+"""What Sentry may receive from identity code.
+
+An identity event is one whose stack passes through the `identity` app or identity-protocols, or that comes from a
+request under the identity admin (`/admin/identity/`). Identity code holds envelopes, metadata documents and the
+vault's results, and an identity admin page can render a result or a note, or be searched by username. So an
+identity event loses:
+- every frame's local variables;
+- the request body and query string;
+- a database error's message, which becomes its class and the constraint it broke, since PostgreSQL's message can
+  quote the failing row.
+
+The SQS client is boto3, but boto3 doesn't make an event an identity event: every send and receive of identity's
+goes through `identity.sqs`, which is on the stack, while S3 storage elsewhere in PersonalID also runs through
+boto3 and keeps its variables.
+
+settings.py imports this before Django is set up, so it imports nothing from Django.
+"""
+
+from urllib.parse import urlsplit
+
+IDENTITY_MODULES = ("identity", "identity_protocols")
+IDENTITY_PATH_PREFIXES = ("/admin/identity/",)
+DATABASE_ERROR_MODULES = ("django.db.utils", "psycopg2", "psycopg2.errors")
+
+
+def before_send(event, hint):
+    if not _is_identity_event(event):
+        return event
+    for frame in _frames(event):
+        frame.pop("vars", None)
+    if isinstance(event.get("request"), dict):
+        event["request"].pop("data", None)
+        event["request"].pop("query_string", None)
+    constraint = _constraint(hint.get("exc_info"))
+    for value in _exception_values(event):
+        if value.get("module") in DATABASE_ERROR_MODULES:
+            value["value"] = f"{value.get('type')} on constraint {constraint}" if constraint else value.get("type")
+    return event
+
+
+def _is_identity_event(event):
+    if any(_is_identity_module(frame.get("module")) for frame in _frames(event)):
+        return True
+    url = (event.get("request") or {}).get("url")
+    return isinstance(url, str) and urlsplit(url).path.startswith(IDENTITY_PATH_PREFIXES)
+
+
+def _is_identity_module(module):
+    return isinstance(module, str) and any(
+        module == name or module.startswith(f"{name}.") for name in IDENTITY_MODULES
+    )
+
+
+def _exception_values(event):
+    return (event.get("exception") or {}).get("values") or []
+
+
+def _frames(event):
+    stacks = [value.get("stacktrace") for value in _exception_values(event)]
+    stacks += [thread.get("stacktrace") for thread in (event.get("threads") or {}).get("values") or []]
+    for stack in stacks:
+        yield from (stack or {}).get("frames") or []
+
+
+def _constraint(exc_info):
+    """The constraint PostgreSQL names for the error or one it was raised from, or None."""
+    error = exc_info[1] if exc_info else None
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        name = getattr(getattr(error, "diag", None), "constraint_name", None)
+        if name:
+            return name
+        error = error.__cause__ or error.__context__
+    return None

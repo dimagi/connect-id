@@ -1,0 +1,165 @@
+import json
+import secrets
+
+import pytest
+import sentry_sdk
+from django.db import IntegrityError, transaction
+from sentry_sdk.transport import Transport
+
+from identity.factories import ApplicationResourceFactory
+from identity.sentry import before_send
+from identity.sqs import Queue
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def sentry_events(settings):
+    """A Sentry client configured as production's, whose events are kept here instead of sent. The client before
+    it is put back afterwards."""
+    events = []
+
+    class Capture(Transport):
+        def capture_envelope(self, envelope):
+            event = envelope.get_event()
+            if event is not None:
+                events.append(event)
+
+    previous = sentry_sdk.get_client()
+    sentry_sdk.init(
+        dsn="https://key@sentry.invalid/1",
+        transport=Capture,
+        default_integrations=False,
+        data_collection=settings.SENTRY_DATA_COLLECTION,
+        before_send=settings.SENTRY_BEFORE_SEND,
+    )
+    yield events
+    sentry_sdk.get_global_scope().set_client(previous)
+
+
+CAPTURE = """
+def capture():
+    try:
+        run()
+    except Exception as error:
+        sentry_sdk.capture_exception(error)
+"""
+
+
+def capture_in(module, body, **names):
+    """Run `body` in a function of `module`, outside the identity app, catching and capturing what it raises, so the
+    event's outermost frame isn't identity code."""
+    namespace = {"__name__": module, "sentry_sdk": sentry_sdk, **names}
+    source = "def run():\n" + "".join(f"    {line}\n" for line in body.splitlines()) + CAPTURE
+    exec(source, namespace)
+    namespace["capture"]()
+
+
+def frames(event):
+    return [frame for value in event["exception"]["values"] for frame in value["stacktrace"]["frames"]]
+
+
+def test_production_uses_the_hook(settings):
+    assert settings.SENTRY_BEFORE_SEND is before_send
+
+
+def test_a_database_error_from_identity_code_names_only_its_class_and_constraint(sentry_events):
+    link = ApplicationResourceFactory()
+    try:
+        with transaction.atomic():
+            ApplicationResourceFactory(application=link.application, resource=link.resource)
+    except IntegrityError as error:
+        sentry_sdk.capture_exception(error)
+
+    [event] = sentry_events
+    values = {value["type"]: value["value"] for value in event["exception"]["values"]}
+    assert values["IntegrityError"] == "IntegrityError on constraint identity_application_resource_once"
+    assert values["UniqueViolation"] == "UniqueViolation on constraint identity_application_resource_once"
+    assert "Failing row" not in json.dumps(event)
+    assert not [frame for frame in frames(event) if "vars" in frame]
+
+
+def test_an_error_inside_boto3_through_identity_code_loses_its_frames_variables(sentry_events, settings):
+    settings.IDENTITY_VAULT_REGION = "eu-west-1"
+    # Made at run time: Sentry sends source lines too, and a literal would be on one.
+    queue_url = f"https://sqs.eu-west-1.amazonaws.com/1/{secrets.token_hex(16)}"
+    capture_in(
+        "users.elsewhere", "Queue(queue_url).receive(wait_seconds='not a number')", Queue=Queue, queue_url=queue_url
+    )
+
+    [event] = sentry_events
+    modules = [frame["module"] for frame in frames(event)]
+    assert modules[0] == "users.elsewhere"
+    assert "identity.sqs" in modules and any(module.startswith("botocore.") for module in modules)
+    assert not [frame for frame in frames(event) if "vars" in frame]
+    assert queue_url not in json.dumps(event)
+
+
+def test_an_error_inside_boto3_elsewhere_keeps_its_variables(sentry_events):
+    # S3 storage runs through boto3 too, outside identity code.
+    capture_in(
+        "users.storage",
+        "client = boto3.client('s3', region_name='eu-west-1', aws_access_key_id='x', aws_secret_access_key='x')\n"
+        "client.put_object(Bucket='photos', Key=1, Body=b'')",
+        boto3=__import__("boto3"),
+    )
+
+    [event] = sentry_events
+    assert not any(frame["module"].startswith("identity") for frame in frames(event))
+    assert [frame for frame in frames(event) if frame["module"].startswith("botocore.") and "vars" in frame]
+
+
+def test_an_event_from_elsewhere_keeps_its_variables(sentry_events):
+    capture_in("users.elsewhere", "reason = 'kept'\nraise ValueError('not identity code')")
+
+    [event] = sentry_events
+    run = next(frame for frame in frames(event) if frame["function"] == "run")
+    assert run["module"] == "users.elsewhere"
+    assert "reason" in run["vars"]
+
+
+def test_an_identity_event_loses_the_request_body_and_query_string():
+    event = {
+        "exception": {"values": [{"type": "ValueError", "stacktrace": {"frames": [{"module": "identity.outbox"}]}}]},
+        "request": {"url": "/admin/identity/", "data": {"envelope": "x"}, "query_string": "q=someone"},
+    }
+
+    assert before_send(event, {}) == {
+        "exception": {"values": [{"type": "ValueError", "stacktrace": {"frames": [{"module": "identity.outbox"}]}}]},
+        "request": {"url": "/admin/identity/"},
+    }
+
+
+def test_a_request_under_the_identity_admin_counts_without_identity_frames():
+    frame = {"module": "django.template.base", "vars": {"value": {"verify": {"score": 0.91}}}}
+    event = {
+        "exception": {"values": [{"type": "ValueError", "stacktrace": {"frames": [frame]}}]},
+        "request": {
+            "url": "https://connectid.dimagi.com/admin/identity/applicationmember/",
+            "query_string": "q=someone",
+        },
+    }
+
+    scrubbed = before_send(event, {})
+
+    assert "vars" not in scrubbed["exception"]["values"][0]["stacktrace"]["frames"][0]
+    assert "query_string" not in scrubbed["request"]
+
+
+def test_other_requests_keep_their_query_string():
+    event = {
+        "exception": {
+            "values": [{"type": "ValueError", "stacktrace": {"frames": [{"module": "users.views", "vars": {}}]}}]
+        },
+        "request": {"url": "https://connectid.dimagi.com/admin/users/connectuser/", "query_string": "q=x"},
+    }
+
+    assert before_send(event, {})["request"]["query_string"] == "q=x"
+
+
+def test_a_thread_stack_through_identity_code_counts():
+    event = {
+        "threads": {"values": [{"stacktrace": {"frames": [{"module": "identity_protocols.messages", "vars": {}}]}}]}
+    }
+
+    assert "vars" not in before_send(event, {})["threads"]["values"][0]["stacktrace"]["frames"][0]
