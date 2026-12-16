@@ -44,7 +44,7 @@ class DeliveryChannel(StrEnum):
 
 
 def otp_sms_body(code: str) -> str:
-    return f"Your verification token from commcare connect is {code}"
+    return f"Your verification token from CommCare Connect is {code}"
 
 
 def is_test_number(to: PhoneNumber) -> bool:
