@@ -36,6 +36,7 @@ env.read_env(str(BASE_DIR / ".env"))
 # Application definition
 LOCAL_APPS = [
     "flags",
+    "identity",
     "messaging",
     "payments",
     "users.apps.UsersConfig",
