@@ -22,7 +22,8 @@ from kombu.exceptions import OperationalError as KombuOperationalError
 from oauth2_provider.generators import generate_client_id, generate_client_secret
 from phonenumber_field.modelfields import PhoneNumberField
 
-from sms import SmsCountryNotSupportedError, SmsRateLimitedError, send_sms
+from delivery.base import CountryNotSupportedError, SendRateLimitedError
+from delivery.channels import DeliveryChannel, otp_sms_body
 from sms.limits import hit_user_otp_limit, release_user_otp_limit
 from users.exceptions import RateLimitedError, RecoveryPinNotSetError, UnsupportedCountryError
 from users.hashers import check_secret_password, make_secret_password
@@ -298,7 +299,7 @@ class BasePhoneDevice(BaseOTPDevice):
 
     @property
     def otp_message(self):
-        return f"Your verification token from commcare connect is {self.token}"
+        return otp_sms_body(self.token)
 
     def _send_otp(self):
         # Session devices have no user until the account is known; their number and country caps still apply.
@@ -307,14 +308,14 @@ class BasePhoneDevice(BaseOTPDevice):
             if exceeded:
                 raise RateLimitedError(exceeded.retry_after_seconds)
         try:
-            send_sms(self.phone_number, self.otp_message)
+            DeliveryChannel.SMS.send_otp(to=self.phone_number, code=self.token)
         except Exception as e:
             if self.user_id:
                 # Nothing was sent, so it shouldn't count against the user.
                 release_user_otp_limit(self.user_id)
-            if isinstance(e, SmsRateLimitedError):
+            if isinstance(e, SendRateLimitedError):
                 raise RateLimitedError(e.retry_after_seconds) from e
-            if isinstance(e, SmsCountryNotSupportedError):
+            if isinstance(e, CountryNotSupportedError):
                 raise UnsupportedCountryError() from e
             raise
 
