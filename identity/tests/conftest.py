@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from unittest import mock
 
 import boto3
+import identity_protocols_vectors as vectors
 import pytest
 from moto import mock_aws
 
@@ -95,3 +96,21 @@ def committed(django_capture_on_commit_callbacks):
             yield
 
     return run
+
+
+# identity-protocols' TEST-ONLY transport key pair, which opens the test vectors' envelopes. It protects nothing.
+TEST_TRANSPORT_KEY = vectors.transport_test_keys()["keys"]["test-transport"]
+
+
+def phone_config(member):
+    """The parts of an Application config the scripted phone reads, for `member`, with the TEST-ONLY transport key as
+    the vault's t1."""
+    return {
+        "application_id": member.application.application_id,
+        "encryption": {
+            "kid": f"{member.application.vault.vault_id}:t1",
+            "public_key": TEST_TRANSPORT_KEY["public_key_spki"],
+        },
+        "member": {"uaid": member.uaid},
+        "resources": [],
+    }
