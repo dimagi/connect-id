@@ -65,6 +65,22 @@ Individual external services (Connect, SMS, service integrity) can be disabled i
 to support local development. Some service toggles can only be disabled if `DEBUG=True`, and
 some services may require `CELERY_TASK_ALWAYS_EAGER=True` if there is no local celery config.
 
+## Identity Services locally
+
+With connect-id's own services up (`docker compose up -d`) and an
+[identity-vault](https://github.com/dimagi/identity-vault) checkout beside this one, one command runs
+PersonalID, with `DEBUG` on, against the identity vault's local harness:
+
+```bash
+uv run python -m scripts.identity_local
+```
+
+It runs the vault's `make up` and `make worker`, points PersonalID at the vault's queues on its moto
+server, migrates, and seeds a tenant, an Application on a new vault and a demo-number member
+(`manage.py seed_local_identity`), waiting until the vault has published its key. Then it runs
+`runserver` and a Celery worker with beat until Ctrl-C, which stops them and the vault's worker.
+`--vault-dir` (or `IDENTITY_VAULT_DIR`) names another checkout; the logs are in `.identity-local/`.
+
 ## Health checks
 
 | Path              | Use                                                            | Checks                                                  | Auth  |
