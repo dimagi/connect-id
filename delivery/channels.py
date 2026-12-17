@@ -1,5 +1,5 @@
-"""Sends a one-time code to a phone number. Every channel makes the same checks and raises the same errors; only
-the send itself differs."""
+"""Sends messages to a phone number. Every message gets the same checks and every channel raises the same errors;
+only the send itself differs."""
 
 import logging
 from enum import StrEnum
@@ -27,18 +27,21 @@ class DeliveryChannel(StrEnum):
     def send_otp(self, to: PhoneNumber, code: str) -> SendResult:
         """Send `code` to `to`, unless it is a test number. Raises CountryNotSupportedError or
         SendRateLimitedError if it may not be sent, and the vendor's SendError if the vendor fails."""
+        result = self._send(to=to, body=otp_sms_body(code))
+        if not result.skipped:
+            logger.info("OTP sent to %s by %s via %s, id %s", mask(to), self, result.vendor, result.vendor_message_id)
+        return result
+
+    def _send(self, to: PhoneNumber, body: str) -> SendResult:
+        """Every message goes through here, so every message gets the test-number skip and the send checks.
+        Only the match below differs by channel."""
         if is_test_number(to):
             return SendResult(vendor=None, vendor_message_id=None, skipped=True)
         check_send_allowed(to=to, channel=self)
-        result = self._send(to=to, code=code)
-        logger.info("OTP sent to %s by %s via %s, id %s", mask(to), self, result.vendor, result.vendor_message_id)
-        return result
 
-    def _send(self, to: PhoneNumber, code: str) -> SendResult:
-        """The only part that differs by channel."""
         match self:
             case DeliveryChannel.SMS:
-                return send_sms(to=to, body=otp_sms_body(code))
+                return send_sms(to=to, body=body)
             case _:
                 raise NotImplementedError(f"No send implemented for channel {self}")
 
@@ -53,7 +56,7 @@ def is_test_number(to: PhoneNumber) -> bool:
 
 
 def check_send_allowed(to: PhoneNumber, channel: DeliveryChannel):
-    """Raise if a code may not go to this number now. Counts one send against the number and country limits."""
+    """Raise if a message may not go to this number now. Counts one send against the number and country limits."""
     if not is_country_supported(to):
         logger.warning("%s to %s blocked: country not supported", channel, mask(to))
         raise CountryNotSupportedError(to.country_code)
