@@ -21,10 +21,9 @@ from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 from identity_protocols.errors import IdError, ProtocolError
-from identity_protocols.ids import parse_id
 from identity_protocols.schemas import is_valid, schema
 
-from identity import inbox, tasks
+from identity import inbox, loop, tasks
 from identity.models import (
     NOTE_LENGTH,
     REASON_CODE_LENGTH,
@@ -91,7 +90,7 @@ def check_modalities(modalities):
 def check_vault_key(application, vault_key):
     """Check a vault key for the Application as the ID loop does: its syntax, a scheme it allows, and its parse."""
     try:
-        parse_id(vault_key, application.id_schemes)
+        loop.parse(vault_key, application)
     except IdError as error:
         raise IdentityChangeRefused(error.code, detail=error.step) from None
 
