@@ -40,11 +40,21 @@ def test_sms_sends_the_otp_text(get_vendor):
 
 
 @pytest.mark.parametrize("channel", list(DeliveryChannel))
-def test_every_channel_can_send(get_vendor, channel):
+def test_every_channel_can_send(get_vendor, whatsapp_settings, meta_api, channel):
     """Fails when a channel is added without a case in DeliveryChannel._send."""
     result = channel._send(to=to_python("+265991234567"), code="482915")
 
     assert isinstance(result, SendResult)
+
+
+def test_unconfigured_sms_raises_without_sending(get_vendor, settings, caplog):
+    settings.SMS_VENDORS = {"twilio": {"account_sid": None, "auth_token": None, "messaging_service": None}}
+
+    with pytest.raises(SendError):
+        _send(to_python("+265991234567"))
+
+    get_vendor.assert_not_called()
+    assert "OTP by sms requested, but its settings are missing" in caplog.text
 
 
 def test_test_numbers_are_skipped_without_building_a_vendor(get_vendor):
@@ -208,3 +218,69 @@ def test_number_block_leaves_the_country_limit(get_vendor, config):
     _send(to_python("+265991111111"))
 
     assert get_vendor.return_value.send.call_count == 2
+
+
+class TestWhatsApp:
+    """WhatsApp makes the same checks and raises the same errors as SMS; only the send differs."""
+
+    TO = to_python("+265991234567")
+
+    def _send(self, to=None):
+        return DeliveryChannel.WHATSAPP.send_otp(to=to or self.TO, code="482915")
+
+    def test_sends_the_code(self, whatsapp_settings, meta_api):
+        assert self._send().vendor_message_id == "wamid.1"
+        assert meta_api.call_args.kwargs["json"]["template"]["components"][0]["parameters"][0]["text"] == "482915"
+
+    def test_test_numbers_are_skipped(self, whatsapp_settings, meta_api):
+        result = self._send(to_python(TEST_NUMBER_PREFIX + "1234567"))
+
+        assert result == SendResult(vendor=None, vendor_message_id=None, skipped=True)
+        meta_api.assert_not_called()
+
+    def test_unconfigured_raises_without_sending_or_counting(self, settings, meta_api, config, caplog):
+        settings.WHATSAPP_CONFIGURED = False
+        config.SMS_NUMBER_HOURLY_LIMIT = 1
+
+        with pytest.raises(SendError):
+            self._send()
+
+        meta_api.assert_not_called()
+        assert "OTP by whatsapp requested, but its settings are missing" in caplog.text
+        with mock.patch("sms.get_vendor"):
+            _send(self.TO)  # the number limit is untouched
+
+    def test_unsupported_country_is_not_sent(self, whatsapp_settings, meta_api, config):
+        config.SMS_SUPPORTED_COUNTRY_CODES = "258"
+
+        with pytest.raises(CountryNotSupportedError):
+            self._send()
+
+        meta_api.assert_not_called()
+
+    def test_number_limit_is_shared_with_sms(self, whatsapp_settings, meta_api, get_vendor, config):
+        config.SMS_NUMBER_HOURLY_LIMIT = 1
+        _send(self.TO)
+
+        with pytest.raises(SendRateLimitedError):
+            self._send()
+
+        meta_api.assert_not_called()
+
+    def test_number_limit_blocks_are_logged_with_the_channel(self, whatsapp_settings, meta_api, config, caplog):
+        config.SMS_NUMBER_HOURLY_LIMIT = 0
+
+        with pytest.raises(SendRateLimitedError):
+            self._send()
+
+        assert "rate_limit_blocked scope=whatsapp kind=number" in caplog.text
+
+    def test_country_limit_is_counted_apart_from_sms(self, whatsapp_settings, meta_api, get_vendor, config):
+        config.PHONE_COUNTRY_HOURLY_LIMIT = 1
+        _send(to_python("+265991111111"))
+
+        self._send()
+        with pytest.raises(CountryRateLimitedError):
+            self._send(to_python("+265992222222"))
+
+        assert meta_api.call_count == 1

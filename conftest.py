@@ -1,5 +1,6 @@
 import base64
 from datetime import timedelta
+from unittest import mock
 
 import pytest
 from constance import config as constance_config
@@ -32,6 +33,11 @@ def production_behaviour(settings, tmp_path):
     settings.PLAYSTORE_INTEGRITY_DISABLED = False
     settings.CONNECT_DISABLED = False
     settings.SMS_DEFAULT_VENDOR = "twilio"
+    # Twilio counts as configured. Nothing is sent: tests mock the send.
+    settings.SMS_VENDORS = {
+        **settings.SMS_VENDORS,
+        "twilio": {"account_sid": "ACtest", "auth_token": "token", "messaging_service": "MGtest"},
+    }
     settings.RICH_MESSAGING_ENABLED = False
     settings.CACHES = {
         **settings.CACHES,
@@ -195,3 +201,38 @@ def session_client():
         return client
 
     return _make
+
+
+@pytest.fixture
+def whatsapp_settings(settings):
+    """Meta settings that make WhatsApp count as configured. Nothing is sent: tests mock requests.post."""
+    settings.WHATSAPP_API_VERSION = "v25.0"
+    settings.WHATSAPP_ACCESS_TOKEN = "token"
+    settings.WHATSAPP_PHONE_NUMBER_ID = "1234"
+    settings.WHATSAPP_OTP_TEMPLATE_NAME = "otp_code"
+    settings.WHATSAPP_OTP_TEMPLATE_LANGUAGE = "en"
+    settings.WHATSAPP_CONFIGURED = True
+    return settings
+
+
+@pytest.fixture
+def meta_reply():
+    """Makes a reply from Meta's Cloud API, for the meta_api mock to return."""
+
+    def _reply(status_code=200, body=None):
+        reply = mock.Mock(status_code=status_code, ok=status_code < 400, text=str(body))
+        if body is None:
+            reply.json.side_effect = ValueError("no JSON body")
+        else:
+            reply.json.return_value = body
+        return reply
+
+    return _reply
+
+
+@pytest.fixture
+def meta_api(meta_reply):
+    """Meta's Cloud API, mocked. Accepts every message unless a test sets another reply."""
+    with mock.patch("whatsapp.requests.post") as post:
+        post.return_value = meta_reply(body={"messages": [{"id": "wamid.1"}]})
+        yield post

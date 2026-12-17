@@ -4,9 +4,18 @@ the send itself differs."""
 import logging
 from enum import StrEnum
 
+from django.conf import settings
 from phonenumber_field.phonenumber import PhoneNumber
 
-from delivery.base import CountryNotSupportedError, CountryRateLimitedError, SendRateLimitedError, SendResult
+import sms
+import whatsapp
+from delivery.base import (
+    CountryNotSupportedError,
+    CountryRateLimitedError,
+    SendError,
+    SendRateLimitedError,
+    SendResult,
+)
 from sms import send_sms
 from sms.limits import (
     hit_country_limit,
@@ -23,12 +32,25 @@ class DeliveryChannel(StrEnum):
     """A way to deliver a message to a phone number."""
 
     SMS = "sms"
+    WHATSAPP = "whatsapp"
+
+    @property
+    def is_configured(self) -> bool:
+        match self:
+            case DeliveryChannel.SMS:
+                return sms.is_configured()
+            case DeliveryChannel.WHATSAPP:
+                return settings.WHATSAPP_CONFIGURED
 
     def send_otp(self, to: PhoneNumber, code: str) -> SendResult:
         """Send `code` to `to`, unless it is a test number. Raises CountryNotSupportedError or
-        SendRateLimitedError if it may not be sent, and the vendor's SendError if the vendor fails."""
+        SendRateLimitedError if it may not be sent, and SendError if the channel isn't configured or the
+        vendor fails."""
         if is_test_number(to):
             return SendResult(vendor=None, vendor_message_id=None, skipped=True)
+        if not self.is_configured:
+            logger.error("OTP by %s requested, but its settings are missing", self)
+            raise SendError(vendor=self, message="not configured")
         check_send_allowed(to=to, channel=self)
         result = self._send(to=to, code=code)
         logger.info("OTP sent to %s by %s via %s, id %s", mask(to), self, result.vendor, result.vendor_message_id)
@@ -39,6 +61,8 @@ class DeliveryChannel(StrEnum):
         match self:
             case DeliveryChannel.SMS:
                 return send_sms(to=to, body=otp_sms_body(code))
+            case DeliveryChannel.WHATSAPP:
+                return whatsapp.send_otp(to=to, code=code)
             case _:
                 raise NotImplementedError(f"No send implemented for channel {self}")
 
