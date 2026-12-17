@@ -35,7 +35,7 @@ def test_sms_sends_the_otp_text(get_vendor):
 
     (message,) = get_vendor.return_value.send.call_args.args
     assert message.to == to
-    assert message.body == "Your verification token from commcare connect is 482915"
+    assert message.body == "Your verification token from CommCare Connect is 482915"
     assert result == SendResult(vendor="twilio", vendor_message_id="SM123")
 
 
