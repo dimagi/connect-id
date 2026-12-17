@@ -39,17 +39,15 @@ class Exceeded:
     limit: Limit
     count: int
     retry_after_seconds: int
-
-    @property
-    def is_first(self):
-        """True for the one event that went over the limit, so callers can report a limit once per window."""
-        return self.count == self.limit.max_count + 1
+    # True for the first rejection by this limit in its window, so callers can report a limit once per window.
+    is_first: bool
 
 
 def hit(key: str, limits: list[Limit], log_fields: dict | None = None, report: bool = False) -> Exceeded | None:
     """Count one event under `key` against each limit.
 
-    Returns the exceeded limit with the longest wait, or None if every limit still has room. If the
+    Returns the exceeded limit with the longest wait, or None if every limit still has room. A rejected
+    event isn't counted, so retries that are turned away don't use up a longer window's limit. If the
     cache cannot be reached, the event is allowed and the failure is logged as an error.
 
     Rejections and limits approached are logged with `log_fields`, which say what was limited and must
@@ -59,15 +57,26 @@ def hit(key: str, limits: list[Limit], log_fields: dict | None = None, report: b
     now = time.time()
     exceeded = []
     approaching = []
+    cache_keys = []
     try:
         for limit in limits:
             window = int(now // limit.window_seconds)
-            count = _increment(f"{key}:{limit.window_seconds}:{window}", limit.window_seconds)
-            if count == limit.warn_at:
+            cache_key = f"{key}:{limit.window_seconds}:{window}"
+            cache_keys.append(cache_key)
+            count = _increment(cache_key=cache_key, timeout=limit.window_seconds)
+            # Counts can go down again (release), so "once per window" is a marker, not a particular count.
+            if (
+                limit.warn_at is not None
+                and count >= limit.warn_at
+                and _first_in_window(cache_key=cache_key, event=APPROACHING, timeout=limit.window_seconds)
+            ):
                 approaching.append((limit, count))
             if count > limit.max_count:
                 retry_after = int((window + 1) * limit.window_seconds - now) + 1
-                exceeded.append(Exceeded(limit, count, retry_after))
+                is_first = _first_in_window(cache_key=cache_key, event=REACHED, timeout=limit.window_seconds)
+                exceeded.append(Exceeded(limit=limit, count=count, retry_after_seconds=retry_after, is_first=is_first))
+        if exceeded:
+            _decrement(cache_keys)
     except Exception:
         # The key can end in a phone number, so log only its scope.
         logger.exception("Rate limit cache unavailable; allowing %s", _scope(key))
@@ -117,7 +126,7 @@ def _scope(key: str) -> str:
 
 
 def release(key: str, limits: list[Limit]):
-    """Take back one hit(), for an event that was rejected or then didn't happen.
+    """Take back one allowed hit(), for an event that then didn't happen.
 
     If a window has ended in between, the count in the new window is reduced instead. That is at most
     one event, once per window, and it errs on the side of allowing.
@@ -133,9 +142,17 @@ def _decrement(cache_keys):
     cache = caches[CACHE_ALIAS]
     for cache_key in cache_keys:
         try:
-            cache.decr(cache_key)
+            if cache.decr(cache_key) < 0:
+                # Released more than was hit in this window (the hit was in the last one), which would allow an
+                # extra event.
+                cache.incr(cache_key)
         except ValueError:
             pass  # The window has ended, so there is nothing to take off.
+
+
+def _first_in_window(cache_key: str, event: str, timeout: int) -> bool:
+    """True the first time it's called for this event in this window."""
+    return caches[CACHE_ALIAS].add(f"{cache_key}:{event}", 1, timeout=timeout)
 
 
 def _increment(cache_key, timeout):

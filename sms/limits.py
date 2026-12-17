@@ -45,14 +45,9 @@ def _warned_limit(max_count: int, window_seconds: int) -> Limit:
 
 
 def hit_user_otp_limit(user_id: int) -> Exceeded | None:
-    """Count one OTP for the user, whichever of their numbers it goes to. A rejected OTP isn't counted."""
+    """Count one OTP for the user, whichever of their numbers it goes to."""
     log_fields = {"scope": "otp", "kind": "user", "user_id": user_id}
-    exceeded = hit(f"otp:user:{user_id}", _user_otp_limits(), log_fields=log_fields)
-    if exceeded:
-        # A blocked OTP leaves the device's resend cooldown unchanged, so retries come straight back.
-        # Counting them would let hourly rejections use up the daily limit.
-        release_user_otp_limit(user_id)
-    return exceeded
+    return hit(f"otp:user:{user_id}", _user_otp_limits(), log_fields=log_fields)
 
 
 def release_user_otp_limit(user_id: int):
