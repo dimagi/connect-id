@@ -79,7 +79,7 @@ in the admin history and the security log.
 
 | Command | What it does |
 |---|---|
-| `create_identity_application --tenant-ref … --external-ref … --name … [--vault …]` | Provisions a tenant and an Application, made once per external ref. A new vault gets `create_vault`; an existing one of the tenant's gets `register_application` |
+| `create_identity_application --tenant-ref … --tenant-name … --external-ref … --name … [--vault …]` | Provisions a tenant and an Application, made once per external ref. A new vault gets `create_vault`; an existing one of the tenant's gets `register_application` |
 | `rotate_transport_key <kid> --reason … [--note …]` | Retires a transport key after a compromise and queues `rotate_transport_key`. Until the vault publishes the next key, the Application config shows none, so callouts are unavailable |
 
 ## What gets logged

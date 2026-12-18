@@ -2,11 +2,13 @@
 
 The lists are read-only: nothing is added, changed or deleted through a model form. Changes are admin actions that
 go through `identity.services`, which checks them and logs `identity_admin_action`; each action also writes Django's
-LogEntry. A refusal is shown as a message, never an error page. The ledger list also links to a page that drains
-the outbox's dead-letter queue (`drain_outbox_dlq_view`).
+LogEntry for the rows it changes. A refusal is shown as a message, never an error page. The ledger list also links
+to a page that drains the outbox's dead-letter queue (`drain_outbox_dlq_view`), which belongs to no row: it logs
+`identity_admin_action` but writes no LogEntry.
 
-Composite IDs get a short slug column (D5c). The slug is looked up by the full ID in `IdentitySlug`, never parsed
-out of the ID (D5a). An ID with no `IdentitySlug` row shows no slug.
+Composite IDs get a short slug column, which reads more easily than the full ID. The slug is looked up by the full ID
+in `IdentitySlug`, never parsed out of the ID, since PersonalID keeps composite IDs opaque. An ID with no
+`IdentitySlug` row shows no slug.
 """
 
 import json

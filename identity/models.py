@@ -596,7 +596,7 @@ class IdentitySlug(models.Model):
     enrolment reserves its action ID's slug and its new vault key's.
 
     Lookups use full IDs, never slugs alone. `full_id` is indexed so admin can show an ID's slug by looking
-    it up by its full ID, without parsing it (D5a, D5c).
+    it up by its full ID, without parsing it.
     """
 
     slug = models.UUIDField(primary_key=True)
