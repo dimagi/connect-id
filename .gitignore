@@ -16,3 +16,7 @@
 .vscode/
 /local_blobs/
 /.local_temp_state/
+
+# Local identity tooling's state and logs (scripts/identity_*.py)
+.identity-phone.json
+.identity-local/
