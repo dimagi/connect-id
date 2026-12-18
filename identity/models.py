@@ -743,7 +743,8 @@ class VaultCommand(VaultScoped):
 
 
 class WithdrawalEvent(VaultScoped):
-    """One entry in Connect's withdrawals feed; `id` is the feed cursor.
+    """One entry in Connect's withdrawals feed; `id` is the feed cursor. Events are recorded as they arrive, so the
+    vault's order is `occurred_at`'s, not the cursor's.
 
     `source_action` or `source_command` is the device delete or admin delete it follows, or for a reinstatement,
     the delete that was undone. Exactly one is set, and it is in the event's Application (an action) or vault (a

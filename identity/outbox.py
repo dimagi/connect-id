@@ -17,8 +17,9 @@ When PersonalID can't work, the run ends and leaves its messages for the next on
 on an SQS error, logged by its class and code only, since its text names the vault account; and on a lost database
 connection, so an outage doesn't send the outbox to the dead-letter queue.
 
-Withdrawal state follows the vault's order, not the order messages arrive in: a withdrawn or reinstated event that
-isn't newer, on the vault's clock, than the newest one recorded for its vault key changes nothing.
+Withdrawal state follows the vault's order, not the order messages arrive in: every withdrawn and reinstated event is
+recorded, and a vault key's state comes from all of them. The newest on the vault's clock decides, and a withdrawal
+wins a tie.
 
 A result is checked for under its ledger row's lock, never by catching the unique constraint: a failed
 write's message would quote the result. The parser refuses a NUL character for the same reason: PostgreSQL can't
@@ -34,6 +35,7 @@ from typing import NamedTuple
 import sentry_sdk
 from django.core.cache import caches
 from django.db import InterfaceError, OperationalError, transaction
+from django.db.models import Max, Min
 from django.utils import timezone
 from identity_protocols import messages
 from identity_protocols.errors import ProtocolError
@@ -308,8 +310,8 @@ def _activate(vault):
 
 
 def apply_entry_reinstated(message: EntryReinstatedMessage) -> None:
-    """An operator undid a delete within its 72 hours: record it and clear the vault key's
-    withdrawal, unless the vault has done something newer to the key."""
+    """An operator undid a delete within its 72 hours: record it, and set the vault key's withdrawal from all its
+    events."""
     vault = _locked_vault(message["vault_id"])
     delete = _undone_delete(vault, message["undone"])
     if delete.vault_key != message["vault_key"]:
@@ -393,25 +395,26 @@ def _undone_delete(vault, undone):
 
 
 def _record_withdrawal(event):
-    """Record a withdrawn or reinstated event, and set its vault key's ledger rows to match, unless the vault has
-    already done something newer to the key. Standard queues don't keep order, and a
-    message can come back from the dead-letter queue days later, so the vault's clock decides, not arrival."""
+    """Record a withdrawn or reinstated event, and set its vault key's ledger rows to the state all its events give.
+    Standard queues don't keep order, and a message can come back from the dead-letter queue days later, so every
+    event is recorded and the vault's clock decides, not arrival."""
     vault_id = event.application.vault_id
     Vault.objects.select_for_update().only("pk").get(pk=vault_id)  # one vault key's events at a time
-    newest = (
-        WithdrawalEvent.objects.filter(vault_id=vault_id, vault_key=event.vault_key)
-        .order_by("-occurred_at")
-        .values_list("occurred_at", flat=True)
-        .first()
-    )
-    if newest is not None and event.occurred_at <= newest:
-        return
     event.save()
+    events = WithdrawalEvent.objects.filter(vault_id=vault_id, vault_key=event.vault_key)
     rows = IdentityAction.objects.filter(vault_id=vault_id, vault_key=event.vault_key)
-    if event.kind == WithdrawalKind.WITHDRAWN:
-        rows.filter(withdrawn_at=None).update(withdrawn_at=event.occurred_at)
-    else:
-        rows.update(withdrawn_at=None)
+    rows.update(withdrawn_at=_withdrawn_at(events))
+
+
+def _withdrawn_at(events):
+    """When a vault key's current withdrawal began, from all its events, or None if it isn't withdrawn. The newest
+    event on the vault's clock decides, and a withdrawal wins a tie: the key is withdrawn from its first withdrawal
+    at or after its latest reinstatement."""
+    latest_reinstatement = events.filter(kind=WithdrawalKind.REINSTATED).aggregate(at=Max("occurred_at"))["at"]
+    withdrawals = events.filter(kind=WithdrawalKind.WITHDRAWN)
+    if latest_reinstatement is not None:
+        withdrawals = withdrawals.filter(occurred_at__gte=latest_reinstatement)
+    return withdrawals.aggregate(at=Min("occurred_at"))["at"]
 
 
 def _locked_vault(vault_id):

@@ -724,10 +724,22 @@ def an_admin_delete(application, enrolment, admin_user):
 
 
 class TestWithdrawalOrder:
-    """The vault's clock decides a vault key's withdrawal, whatever order its messages arrive in."""
+    """The vault's clock decides a vault key's withdrawal, whatever order its messages arrive in: every event is
+    recorded, the newest decides, and a withdrawal wins a tie."""
+
+    @staticmethod
+    def kinds():
+        return list(WithdrawalEvent.objects.order_by("occurred_at", "kind").values_list("kind", flat=True))
+
+    @staticmethod
+    def withdrawn_at(enrolment):
+        enrolment.refresh_from_db()
+        return enrolment.withdrawn_at and format_timestamp(enrolment.withdrawn_at)
 
     @pytest.mark.parametrize("delete", [device_delete, an_admin_delete])
-    def test_a_delete_answered_after_its_undo_withdraws_nothing(self, vault_queues, application, admin_user, delete):
+    def test_a_delete_answered_after_its_undo_is_recorded_and_withdraws_nothing(
+        self, vault_queues, application, admin_user, delete
+    ):
         enrolment = enqueued(application, state=ActionState.PROCESSED)
         args = (application, enrolment, admin_user) if delete is an_admin_delete else (application, enrolment)
         answer, undone = delete(*args)
@@ -735,9 +747,8 @@ class TestWithdrawalOrder:
         assert drain(vault_queues, reinstated(application.vault, enrolment.vault_key, undone)) == outbox.Drained(1, 0)
         assert drain(vault_queues, answer) == outbox.Drained(1, 0)
 
-        assert list(WithdrawalEvent.objects.values_list("kind", flat=True)) == [WithdrawalKind.REINSTATED]
-        enrolment.refresh_from_db()
-        assert enrolment.withdrawn_at is None
+        assert self.kinds() == [WithdrawalKind.WITHDRAWN, WithdrawalKind.REINSTATED]
+        assert self.withdrawn_at(enrolment) is None
 
     def test_a_delete_answered_after_its_undo_still_records_its_result(self, vault_queues, application):
         enrolment = enqueued(application, state=ActionState.PROCESSED)
@@ -749,36 +760,68 @@ class TestWithdrawalOrder:
         assert action.state == ActionState.PROCESSED
         assert ActionResult.objects.filter(action=action).exists()
 
-    def test_an_undo_arriving_after_a_newer_delete_reinstates_nothing(self, vault_queues, application, admin_user):
+    def deleted_undone_deleted_again(self, application, admin_user, *, deleted_again_at=DELETED_AGAIN_AT):
+        """A device delete at PROCESSED_AT, its undo at UNDONE_AT, and an admin delete at `deleted_again_at`."""
         enrolment = enqueued(application, state=ActionState.PROCESSED)
         first, undone = device_delete(application, enrolment)
         command = admin_delete(application, admin_user, enrolment.vault_key)
-        again = command_result(command, result=DELETED, processed_at=DELETED_AGAIN_AT)
-        drain(vault_queues, first, again)
-        enrolment.refresh_from_db()
-        withdrawn_at = enrolment.withdrawn_at
-
-        # The undo of the first delete happened before the second, but arrives after it.
-        assert drain(vault_queues, reinstated(application.vault, enrolment.vault_key, undone)) == outbox.Drained(1, 0)
-
-        assert not WithdrawalEvent.objects.filter(kind=WithdrawalKind.REINSTATED).exists()
-        enrolment.refresh_from_db()
-        assert enrolment.withdrawn_at == withdrawn_at is not None
+        again = command_result(command, result=DELETED, processed_at=deleted_again_at)
+        undo = reinstated(application.vault, enrolment.vault_key, undone)
+        return enrolment, first, undo, again
 
     def test_events_in_order_end_on_the_newest(self, vault_queues, application, admin_user):
-        enrolment = enqueued(application, state=ActionState.PROCESSED)
-        first, undone = device_delete(application, enrolment)
-        command = admin_delete(application, admin_user, enrolment.vault_key)
-        again = command_result(command, result=DELETED, processed_at=DELETED_AGAIN_AT)
+        enrolment, first, undo, again = self.deleted_undone_deleted_again(application, admin_user)
 
+        for message in (first, undo, again):
+            drain(vault_queues, message)
+
+        assert self.kinds() == [WithdrawalKind.WITHDRAWN, WithdrawalKind.REINSTATED, WithdrawalKind.WITHDRAWN]
+        assert self.withdrawn_at(enrolment) == DELETED_AGAIN_AT
+
+    @pytest.mark.parametrize("order", [(0, 2, 1), (2, 1, 0), (1, 0, 2), (2, 0, 1)])
+    def test_events_in_any_order_end_as_they_do_in_order(self, vault_queues, application, admin_user, order):
+        """Whatever order the three arrive in, the key ends withdrawn from the second delete."""
+        enrolment, *messages = self.deleted_undone_deleted_again(application, admin_user)
+
+        for index in order:
+            drain(vault_queues, messages[index])
+
+        assert self.kinds() == [WithdrawalKind.WITHDRAWN, WithdrawalKind.REINSTATED, WithdrawalKind.WITHDRAWN]
+        assert self.withdrawn_at(enrolment) == DELETED_AGAIN_AT
+
+    def test_an_undo_arriving_after_a_newer_delete_leaves_the_key_withdrawn_from_that_delete(
+        self, vault_queues, application, admin_user
+    ):
+        enrolment, first, undo, again = self.deleted_undone_deleted_again(application, admin_user)
+        drain(vault_queues, first, again)
+        assert self.withdrawn_at(enrolment) == PROCESSED_AT
+
+        # The undo of the first delete happened before the second, but arrives after it.
+        assert drain(vault_queues, undo) == outbox.Drained(1, 0)
+
+        assert self.withdrawn_at(enrolment) == DELETED_AGAIN_AT
+
+    @pytest.mark.parametrize("undo_first", [True, False], ids=["undo first", "delete first"])
+    def test_a_delete_at_the_same_moment_as_an_undo_wins(self, vault_queues, application, admin_user, undo_first):
+        enrolment, first, undo, again = self.deleted_undone_deleted_again(
+            application, admin_user, deleted_again_at=UNDONE_AT
+        )
         drain(vault_queues, first)
-        drain(vault_queues, reinstated(application.vault, enrolment.vault_key, undone))
-        drain(vault_queues, again)
 
-        kinds = WithdrawalEvent.objects.order_by("occurred_at").values_list("kind", flat=True)
-        assert list(kinds) == [WithdrawalKind.WITHDRAWN, WithdrawalKind.REINSTATED, WithdrawalKind.WITHDRAWN]
-        enrolment.refresh_from_db()
-        assert format_timestamp(enrolment.withdrawn_at) == DELETED_AGAIN_AT
+        for message in (undo, again) if undo_first else (again, undo):
+            drain(vault_queues, message)
+
+        assert self.withdrawn_at(enrolment) == UNDONE_AT
+
+    def test_a_repeated_message_records_its_event_once(self, vault_queues, application):
+        enrolment = enqueued(application, state=ActionState.PROCESSED)
+        answer, undone = device_delete(application, enrolment)
+        undo = reinstated(application.vault, enrolment.vault_key, undone)
+
+        drain(vault_queues, answer, undo, answer, undo)
+
+        assert self.kinds() == [WithdrawalKind.WITHDRAWN, WithdrawalKind.REINSTATED]
+        assert self.withdrawn_at(enrolment) is None
 
 
 class TestVaultRemoved:

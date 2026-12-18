@@ -43,7 +43,7 @@ deleted once that commits. Applying is idempotent by the message's ID, so one de
 | `action_result` | Stores the vault's result (`ActionResult`) and moves the ledger row to `processed` or `rejected`. A different second result keeps the first and flags the row `RESULT_CONFLICT` |
 | `command_result` | Moves the command to `acknowledged` or `failed`. An admin delete's `ok` withdraws its vault key |
 | `transport_key_published` | Stores the key. A vault's first key activates it and turns on its `provisioning` Applications |
-| `entry_reinstated` | Records an operator's undo of a delete, and clears the vault key's withdrawal |
+| `entry_reinstated` | Records an operator's undo of a delete, and sets the vault key's withdrawal from all its events |
 | `vault_removed` | Marks the vault removed. Its rows are kept |
 
 A message that isn't applied stays on the queue: one that fails its checks, names something PersonalID doesn't
@@ -51,8 +51,9 @@ know, conflicts with what PersonalID holds, or whose apply raised. After 5 recei
 queue, whose depth alarms, so nothing is dropped silently. On an SQS error or a lost database connection, the run
 ends and leaves its messages for the next run.
 
-Withdrawals follow the vault's clock, not arrival order: an event that isn't newer than the newest recorded for its
-vault key changes nothing.
+Withdrawals follow the vault's clock, not arrival order. Every withdrawn and reinstated event is recorded, and a vault
+key's state comes from all of them: the newest decides, and a withdrawal wins a tie. A withdrawn key's `withdrawn_at`
+is its first withdrawal at or after its latest reinstatement.
 
 ## Admin functions
 
