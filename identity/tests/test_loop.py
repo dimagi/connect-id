@@ -182,6 +182,20 @@ class TestRecording:
         other.refresh_from_db()
         assert other.flags == []
 
+    def test_a_broken_check_constraint_is_never_taken_for_a_held_id(self, worker_a):
+        """A write refused for anything but a unique value propagates, even when another row holds the action ID."""
+        earlier = record(worker_a)
+        action, ids = submission(
+            worker_a, action_id=earlier.action_id, vault_key=earlier.vault_key, envelope_sha256=earlier.envelope_sha256
+        )
+        action.flags = ["not a code"]
+
+        with pytest.raises(IntegrityError) as refused, loop.recording(action, ids):
+            pass
+
+        assert "identity_action_flags_are_codes" in str(refused.value)
+        assert IdentityAction.objects.get() == earlier
+
 
 class TestCollisions:
     def assert_collides_with(self, refused, earlier):

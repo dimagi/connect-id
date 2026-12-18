@@ -26,6 +26,7 @@ from typing import NamedTuple
 from django.db import IntegrityError, transaction
 from identity_protocols.errors import IdError
 from identity_protocols.ids import ParsedId, Role, SubmissionContext, check_id, default_registry, parse_id
+from psycopg2 import errorcodes
 
 from identity.models import ActionType, IdentityAction, IdentitySlug, SlugRole
 from identity.refusals import Refusal, SubmissionCode
@@ -91,7 +92,8 @@ def recording(action, ids):
 
     An action ID or slug already held rolls the transaction back and raises: `Replayed` if the holder is this same
     upload, recorded meanwhile, else a `Refusal(ID_COLLISION)` naming the earlier action, which this doesn't
-    flag. Any other error propagates unchanged."""
+    flag. Any other error propagates unchanged, a broken check constraint on the row among them: only a unique
+    violation means an ID is held."""
     slugs = _created_slugs(action, ids)
     reserved = False
     try:
@@ -101,8 +103,8 @@ def recording(action, ids):
             # before the rollback, so it is never taken for a collision.
             reserved = True
             yield action
-    except IntegrityError:
-        if reserved:
+    except IntegrityError as error:
+        if reserved or not _is_unique_violation(error):
             raise
         earlier = _holder(action, slugs)
         if earlier is None:
@@ -118,6 +120,11 @@ def flag_collision(action):
         locked.flags = [*locked.flags, SubmissionCode.ID_COLLISION]
         locked.save(update_fields=["flags", "updated_at"])
     return locked
+
+
+def _is_unique_violation(error):
+    """Whether PostgreSQL refused the write because another row holds one of its unique values."""
+    return getattr(error.__cause__, "pgcode", None) == errorcodes.UNIQUE_VIOLATION
 
 
 def _created_slugs(action, ids):
