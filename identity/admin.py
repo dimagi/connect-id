@@ -1,4 +1,4 @@
-"""Read-only, superuser-only lists of identity data (07 §5).
+"""Read-only, superuser-only lists of identity data.
 
 Composite IDs get a short slug column (D5c). The slug is looked up by the full ID in `IdentitySlug`, never parsed
 out of the ID (D5a). An ID with no `IdentitySlug` row shows no slug.
@@ -38,7 +38,7 @@ def _uuid_search(field):
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
-    """Shows every field except `hidden_fields`, and changes nothing. Superusers only (07 §5)."""
+    """Shows every field except `hidden_fields`, and changes nothing. Superusers only."""
 
     hidden_fields = ()
 
@@ -93,7 +93,7 @@ class FlaggedFilter(admin.SimpleListFilter):
 
 @admin.register(IdentityClient)
 class IdentityClientAdmin(ReadOnlyAdmin):
-    # The secret is shown once, at creation (07 §4.1); its hash is never shown.
+    # The secret is shown once, at creation; its hash is never shown.
     hidden_fields = ("secret_hash",)
     list_display = (
         "name",

@@ -1,11 +1,11 @@
-"""The identifiers PersonalID mints for Identity Services, and the formats the models check (05 §1.1, 07 §2.1).
+"""The identifiers PersonalID mints for Identity Services, and the formats the models check.
 
 Every fact about a format is stated once here, and the models build their columns and check constraints from it.
 
 - Tenant, vault, Application and resource IDs are a prefix, `_` and 26 lowercase Crockford base32 characters
   (130 random bits). A `uaid` is 10 of them (50 random bits). All come from `secrets`.
 - Transport key IDs are minted by the vault: `<vault_id>:t<n>`, n a decimal integer from 1 with no leading zeros.
-- Composite IDs (action IDs and vault keys) aren't here. Only the ID loop parses them (D5a, P2a), so the models
+- Composite IDs (action IDs and vault keys) aren't here. Only the ID loop parses them, so the models
   keep them as opaque strings.
 
 Each format is a bare pattern. `db_pattern` anchors it for a PostgreSQL check constraint, where `$` matches only

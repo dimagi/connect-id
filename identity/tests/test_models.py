@@ -50,7 +50,7 @@ from users.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
-# 07 §2.2's table, which is the full list (04 P1a), and the link behind its Application.resources.
+# Every model of identity data, and the link behind Application.resources.
 SPEC_MODELS = {
     "Tenant",
     "Vault",
@@ -68,7 +68,7 @@ SPEC_MODELS = {
     "WithdrawalEvent",
     "IdentityClient",
 }
-# The models that don't name a tenant and vault (07 §2.2). Vault names just its tenant.
+# The models that don't name a tenant and vault. Vault names just its tenant.
 UNSCOPED_MODELS = {Tenant, Resource, IdentityClient, IdentitySlug}
 
 
@@ -287,7 +287,7 @@ class TestIdentitySlug:
 
 
 class TestTenantAndVault:
-    """Every row of identity data names its tenant and vault (07 §2.2, D47 item 9)."""
+    """Every row of identity data names its tenant and vault."""
 
     def test_every_model_is_scoped_or_listed_as_not(self):
         assert set(SCOPED_MODELS) | UNSCOPED_MODELS | {Vault} == set(identity_models())
@@ -298,7 +298,7 @@ class TestTenantAndVault:
             field = model._meta.get_field(name)
             assert field.related_model is target
             assert field.db_index
-            # Null only on a rejection whose Application is unknown (07 §2.2).
+            # Null only on a rejection whose Application is unknown.
             assert field.null is (model is SubmissionRejection)
 
     def test_a_vault_names_its_tenant(self):

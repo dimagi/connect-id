@@ -65,7 +65,7 @@ def one_of_each():
 
 
 class TestProductionCheck:
-    """07 §7's production check for P1a: the admin lists render empty."""
+    """The check after the identity tables first deploy: the admin lists render, empty."""
 
     @pytest.mark.parametrize("model", MODELS, ids=model_name)
     def test_every_list_renders_empty(self, su_client, model):
