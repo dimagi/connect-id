@@ -1,4 +1,4 @@
-"""PersonalID's run of the ID-scheme loop, which every phone submission goes through.
+"""PersonalID's run of the ID-scheme loop, which every phone submission goes through. See docs/identity/mobile-api.md.
 
 identity-protocols checks each ID (`identity_protocols.ids.check_id`): its syntax, a scheme the Application allows,
 the scheme's own parse, and, for an ID that must be the submitter's, that it embeds the submitter's `uaid`.
@@ -17,7 +17,7 @@ which it knows from its own authentication. Slug uniqueness needs the ledger, so
   in flight, is `Replayed` rather than a collision.
 
 Nothing else in connect-id parses an action ID or a vault key. `parse` checks an ID's syntax and scheme, for the IDs
-an admin enters.
+an admin enters, and `passes_syntax` its syntax alone, for the IDs a refused submission claims.
 """
 
 from contextlib import contextmanager
@@ -25,7 +25,15 @@ from typing import NamedTuple
 
 from django.db import IntegrityError, transaction
 from identity_protocols.errors import IdError
-from identity_protocols.ids import ParsedId, Role, SubmissionContext, check_id, default_registry, parse_id
+from identity_protocols.ids import (
+    ParsedId,
+    Role,
+    SubmissionContext,
+    check_id,
+    default_registry,
+    parse_id,
+    passes_step1,
+)
 from psycopg2 import errorcodes
 
 from identity.models import ActionType, IdentityAction, IdentitySlug, SlugRole
@@ -50,6 +58,11 @@ class SubmissionIds(NamedTuple):
 
     action_id: ParsedId
     vault_key: ParsedId
+
+
+def passes_syntax(id_) -> bool:
+    """Whether `id_`, of any type, is a string of an ID's syntax, whatever its scheme or owner."""
+    return passes_step1(id_)
 
 
 def parse(id_, application) -> ParsedId:

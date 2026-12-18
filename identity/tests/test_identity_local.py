@@ -1,11 +1,14 @@
 """scripts/identity_local.py's settings for PersonalID, read from the vault's local queues, and its checks. Nothing
 here starts a process: its run against the vault's harness is checked by hand."""
 
+import json
+
 import boto3
 import pytest
 from botocore.exceptions import EndpointConnectionError
 from moto import mock_aws
 
+from identity.apps import check_capture_app
 from scripts import identity_local
 
 
@@ -28,6 +31,13 @@ def test_points_personalid_at_the_vaults_local_queues(vault_harness_queues):
     )
     assert (settings["DEBUG"], settings["IDENTITY_VAULT_ENVIRONMENT"]) == ("True", "local")
     assert settings["IDENTITY_SQS_ENDPOINT_URL"] == identity_local.MOTO_ENDPOINT
+
+
+def test_names_a_capture_app_so_the_config_lists_the_application(vault_harness_queues, settings):
+    client, _ = vault_harness_queues
+    settings.IDENTITY_CAPTURE_APP = json.loads(identity_local.local_settings(client)["IDENTITY_CAPTURE_APP"])
+
+    assert check_capture_app(None) == []
 
 
 @pytest.mark.parametrize("variable", ["AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN"])

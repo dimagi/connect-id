@@ -81,6 +81,15 @@ server, migrates, and seeds a tenant, an Application on a new vault and a demo-n
 `runserver` and a Celery worker with beat until Ctrl-C, which stops them and the vault's worker.
 `--vault-dir` (or `IDENTITY_VAULT_DIR`) names another checkout; the logs are in `.identity-local/`.
 
+While it runs, `scripts/identity_phone.py` is a scripted phone for the mobile identity API. It signs in
+as the seeded member, seals synthetic actions under the Application's transport key and uploads them:
+
+```bash
+uv run python -m scripts.identity_phone config
+uv run python -m scripts.identity_phone enroll
+uv run python -m scripts.identity_phone verify
+```
+
 ## Health checks
 
 | Path              | Use                                                            | Checks                                                  | Auth  |

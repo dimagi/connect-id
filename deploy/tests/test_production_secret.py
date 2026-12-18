@@ -36,6 +36,8 @@ NOT_DEPLOYED = {
     "DEFAULT_FILE_STORAGE_BACKEND",
     "EMAIL_OTP_VALIDITY_SECONDS",
     "FCM_HTTP_TIMEOUT_SECONDS",
+    # Unset until the identity app's Play signing digest is known. Meanwhile the config lists no Applications.
+    "IDENTITY_CAPTURE_APP",
     # Development only (settings refuses it without DEBUG)
     "IDENTITY_SQS_ENDPOINT_URL",
     # Unset until the vault's queues exist and PersonalID's role may use them. Then they go in the secret, since

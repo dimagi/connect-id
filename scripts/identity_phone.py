@@ -15,9 +15,9 @@ From connect-id's root:
     uv run python -m scripts.identity_phone replay
     uv run python -m scripts.identity_phone enroll --as-uaid OTHER   # another member's uaid: ID_NOT_OWNED
 
-It signs in as the demo member `manage.py seed_local_identity` makes (`identity.local`), and uses the first
-Application in the config unless told otherwise. The server's answers are printed as received: a phone learns
-nothing more.
+It signs in as the demo member `manage.py seed_local_identity` makes (`identity.local`), against PersonalID as
+`scripts.identity_local` runs it, and uses the first Application in the config unless told otherwise. The server's
+answers are printed as received: a phone learns nothing more.
 """
 
 import argparse
@@ -131,11 +131,12 @@ def context_for(action_type):
 
 class Action(NamedTuple):
     """The action a phone uploads: its type, the vault key a verify or delete names (an enrolment mints its own), and
-    the hand captured."""
+    the hand captured. `document` adds fields to its metadata document, for tests of the server's checks."""
 
     type: str
     vault_key: str | None = None
     hand: str = "left"
+    document: dict | None = None
 
 
 def build_upload(config, action):
@@ -155,7 +156,7 @@ def build_upload(config, action):
     body = {}
     if action.type != "delete":
         captured = len(sealed.get("templates") or sealed["samples"])
-        text = text_of(metadata(action.type, captured, model_sha256, action.hand))
+        text = text_of(metadata(action.type, captured, model_sha256, action.hand) | (action.document or {}))
         header |= {"model_sha256": model_sha256, "meta_sha256": sha256_hex(text)}
         body["metadata"] = b64url_encode(text)
     body["envelope"] = seal(header, text_of(sealed), b64url_decode(config["encryption"]["public_key"]))
@@ -183,7 +184,10 @@ def application_config(phone, application_id):
         if application_id in (None, config["application_id"]):
             return config
     named = f"Application {application_id}" if application_id else "Application"
-    sys.exit(f"No {named} in the config: run manage.py seed_local_identity first.")
+    sys.exit(
+        f"No {named} in the config. Run manage.py seed_local_identity, and check that IDENTITY_CAPTURE_APP is set and "
+        "the Application is on; `python -m scripts.identity_local` does all three."
+    )
 
 
 def load_state():

@@ -20,7 +20,7 @@ The same fields are on the log record as `security_event`.
 | `user_id` | The account the event is about, when it is known |
 | `actor_id` | The signed-in caller, when there is one and it is not `user_id` (an admin unlocking an account), or the admin running an identity management command |
 | `username` | The username a failed login gave. It is what the caller sent, so it may match no account |
-| `reason` | Why it was refused: one of our error codes (`INVALID_TOKEN`, `LOCKED_ACCOUNT`…), or DRF's (`not_authenticated`, `permission_denied`…); for identity events, the admin's reason code or why a message wasn't applied |
+| `reason` | Why it was refused: one of our error codes (`INVALID_TOKEN`, `LOCKED_ACCOUNT`…), or DRF's (`not_authenticated`, `permission_denied`…); for identity events, the admin's reason code, why a message wasn't applied, or the code a submission was refused with |
 | `route` | The URL pattern, as on the request line. Never the path |
 | `ip` | The client's address |
 | `request_id` | The ID on the request's `connectid.requests` line. Events from one request share it |
@@ -55,6 +55,7 @@ Refusals and failures are WARNING. Things that succeeded are INFO.
 | `password_changed` | INFO | The user changed their password |
 | `identity_admin_action` | INFO | A PersonalID admin changed identity data or ran an identity admin function, in admin or with an identity management command. Logged once the change commits, so one that rolled back isn't. Has `action`, `actor_id` and the IDs it touched (`application_id`, `vault_id`, `command_id`, `kid`, `uaid`…), and a `reason` code where the action takes one. A free-text note is kept in PersonalID (on the vault command, or in the admin history) and never logged |
 | `identity_outbox_unapplied` | WARNING | A message from the identity vault's outbox, or its dead-letter queue, was not applied and stays on the queue. Has `reason` (a code, or the error's class) and the message's IDs: `message_id` and, once the message passes its checks, whichever of `type`, `action_id`, `command_id`, `vault_id` and `kid` it has. Never its contents |
+| `identity_submission_flagged` | WARNING | A phone's identity submission was refused with a flagged code, and a flag notice goes to the vault (`POST identity/actions/`). Has `user_id`, `reason` (`ID_NOT_OWNED`, `META_MISMATCH` or `ID_COLLISION`), `application_id` and the `action_id` it claimed, when it passes the ID loop's first step. Never the envelope or metadata |
 
 Every 401 and 403 response has at least one event. A request that is refused with another status has one only
 if it is in the table (a wrong backup code, a bad health check token, a failed OAuth password grant).

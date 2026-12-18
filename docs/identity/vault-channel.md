@@ -23,6 +23,7 @@ sent or applied. Messages carry IDs, digests and codes, never a username, a phon
 |---|---|---|
 | A command | a pending `VaultCommand` | by a Celery task once the transaction commits; `sent` once SQS has taken it |
 | A flag notice | a flagged `SubmissionRejection`, with its `flag_id` | the same way; `flag_sent_at` is set once SQS has taken it |
+| An accepted action | nothing: the envelope is never stored | within the phone's request (`identity/submissions.py`); the ledger row becomes `enqueued` |
 
 A command's or flag notice's message is checked when it is written, so one the vault would refuse is never stored.
 The vault processes each message once, by its ID, so sending one twice is harmless.
@@ -31,6 +32,8 @@ The vault processes each message once, by its ID, so sending one twice is harmle
   minute after they were queued, oldest first, 100 at a time, for at most 30 seconds. It stops at the first SQS
   failure.
 - A command's issuer is a PersonalID user's or identity client's primary key, never a username.
+- An action that isn't sent is answered `VAULT_UNAVAILABLE`, and its ledger row stays `received` until the
+  phone replays it.
 
 ## The outbox
 
@@ -87,6 +90,7 @@ in the admin history and the security log.
 | Line | Level | When |
 |---|---|---|
 | `identity vault send failed: <ids> <error>; it stays unsent` | WARNING; ERROR, which reaches Sentry, for a missing grant or queue | SQS didn't take a message |
+| `identity vault send skipped: action_id=…; the inbox URL is unset` | WARNING | A phone's action found the inbox unset |
 | `identity: <task> not queued for <pk>; the re-send task will send it` | WARNING | The Celery broker was down when the transaction committed |
 | `identity outbox drain: applied=<n> left=<n>` | INFO | Each drain run |
 | `identity_outbox_unapplied` | WARNING, `connectid.security` | A message wasn't applied: its IDs and the reason, never its contents |

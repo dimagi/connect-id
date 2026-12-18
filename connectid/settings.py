@@ -226,7 +226,13 @@ REST_FRAMEWORK = {
         "utils.rest_framework.SharedAnonRateThrottle",
         "utils.rest_framework.ServiceAwareUserRateThrottle",
     ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "1000/day", "user": "10000/day"},
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "1000/day",
+        "user": "10000/day",
+        # The mobile identity endpoints' own scopes (identity.throttles).
+        "identity_config": "120/hour",
+        "identity_actions": "1200/hour",
+    },
     # DRF's handler, plus a security event for each refused request (utils.security_log).
     "EXCEPTION_HANDLER": "utils.rest_framework.exception_handler",
     # Without this DRF keys a client on the whole X-Forwarded-For header, which the client controls.
@@ -409,6 +415,9 @@ IDENTITY_VAULT_OUTBOX_DLQ_URL = env("IDENTITY_VAULT_OUTBOX_DLQ_URL", default="")
 IDENTITY_SQS_ENDPOINT_URL = env("IDENTITY_SQS_ENDPOINT_URL", default="")
 if IDENTITY_SQS_ENDPOINT_URL and not DEBUG:
     raise ImproperlyConfigured("IDENTITY_SQS_ENDPOINT_URL requires DEBUG=True.")
+# The identity app phones call out to, as JSON: its `package`, `cert_sha256` (the Play app-signing certificate
+# digests) and `min_version_code`. Until it is set, GET identity/applications/ lists no Applications.
+IDENTITY_CAPTURE_APP = env.json("IDENTITY_CAPTURE_APP", default=None)
 # Accept messages, with or without attachments, on messaging/create_message/. Off until storage and
 # expiry are live.
 RICH_MESSAGING_ENABLED = env.bool("RICH_MESSAGING_ENABLED", default=False)

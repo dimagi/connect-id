@@ -12,10 +12,12 @@ It runs until Ctrl-C:
 3. PersonalID itself: `runserver`, and a Celery worker with beat, which drains the vault's outbox.
 
 Ctrl-C stops PersonalID and the vault's worker, and leaves the vault's containers up for the next run. The vault's
-worker logs to .identity-local/vault-worker.log and Celery to .identity-local/celery.log.
+worker logs to .identity-local/vault-worker.log and Celery to .identity-local/celery.log. The scripted phone
+(`scripts.identity_phone`) talks to it.
 """
 
 import argparse
+import json
 import os
 import shutil
 import signal
@@ -39,10 +41,14 @@ OUTBOX_QUEUE = "vault-outbox"
 LOCAL_CREDENTIALS = {"AWS_ACCESS_KEY_ID": "local", "AWS_SECRET_ACCESS_KEY": "local"}
 # Where a developer's own AWS identity can come from, besides the keys LOCAL_CREDENTIALS replaces.
 DEVELOPER_AWS_VARIABLES = frozenset({"AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN"})
+# The identity app the config names, without which it lists no Applications. Locally nothing checks the
+# certificate, so the digest is a placeholder.
+LOCAL_CAPTURE_APP = {"package": "com.dimagi.connectid.identity", "cert_sha256": ["0" * 64], "min_version_code": 1}
 
 
 def local_settings(sqs_client):
-    """PersonalID's settings for a local run: DEBUG, and the vault's queues as the moto server names them."""
+    """PersonalID's settings for a local run: DEBUG, the vault's queues as the moto server names them, and the
+    identity app the config names."""
     return {
         "DEBUG": "True",
         "IDENTITY_VAULT_ENVIRONMENT": "local",
@@ -50,6 +56,7 @@ def local_settings(sqs_client):
         "IDENTITY_SQS_ENDPOINT_URL": MOTO_ENDPOINT,
         "IDENTITY_VAULT_INBOX_URL": sqs_client.get_queue_url(QueueName=INBOX_QUEUE)["QueueUrl"],
         "IDENTITY_VAULT_OUTBOX_URL": sqs_client.get_queue_url(QueueName=OUTBOX_QUEUE)["QueueUrl"],
+        "IDENTITY_CAPTURE_APP": json.dumps(LOCAL_CAPTURE_APP),
         **LOCAL_CREDENTIALS,
     }
 
@@ -151,7 +158,11 @@ def main(argv=None):
         print("\nPersonalID's identity settings for this run:")
         for name, value in settings.items():
             print(f"  {name}={value}")
-        print(f"\nPersonalID is at http://localhost:{options.port}/. Ctrl-C stops.\n", flush=True)
+        print(
+            f"\nPersonalID is at http://localhost:{options.port}/, and the scripted phone talks to it:"
+            "\n  uv run python -m scripts.identity_phone config\nCtrl-C stops.\n",
+            flush=True,
+        )
         run(*manage, "runserver", str(options.port), cwd=ROOT, env=env)
     except subprocess.CalledProcessError as error:
         # Named without the interpreter's path, which every PersonalID step starts with.

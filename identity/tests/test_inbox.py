@@ -7,6 +7,7 @@ import pytest
 from botocore.exceptions import ClientError
 from django.utils import timezone
 from identity_protocols import messages
+from identity_protocols.envelope import envelope_sha256
 from identity_protocols.errors import Code
 from kombu.exceptions import OperationalError as KombuOperationalError
 
@@ -20,8 +21,10 @@ from identity.factories import (
     TransportKeyFactory,
     sha256_hex,
 )
-from identity.models import ApplicationMember, CommandState, SubmissionRejection, VaultCommand
+from identity.models import ActionState, ApplicationMember, CommandState, SubmissionRejection, VaultCommand
+from identity.tests.conftest import phone_config
 from identity.timestamps import format_timestamp, parse_timestamp
+from scripts.identity_phone import Action, build_upload
 from users.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -403,3 +406,68 @@ class TestTimestamps:
     def test_anything_else_is_refused(self, text):
         with pytest.raises(ValueError):
             parse_timestamp(text)
+
+
+def sealed_action(state=ActionState.RECEIVED):
+    """A ledger row for an enrolment sealed under the protocol's TEST-ONLY key, as a phone builds it, and its
+    envelope."""
+    member = ApplicationMemberFactory()
+    body, header = build_upload(phone_config(member), Action("enroll"))
+    action = IdentityActionFactory(
+        application=member.application,
+        submitter=member,
+        action_id=header["action_id"],
+        vault_key=header["vault_key"],
+        envelope_sha256=envelope_sha256(body["envelope"]),
+        state=state,
+    )
+    return action, body["envelope"]
+
+
+class TestActions:
+    def test_an_action_is_sent_with_its_submitter_and_first_receipt_then_enqueued(self, vault_queues):
+        action, envelope = sealed_action()
+
+        inbox.send_action(action, envelope)
+
+        [sent] = vault_queues.sent()
+        messages.check_message("inbox", sent)
+        assert sent == {
+            "ver": 1,
+            "type": "action",
+            "action_id": action.action_id,
+            "submitter_uaid": action.submitter.uaid,
+            "received_at": format_timestamp(action.received_at),
+            "envelope_sha256": action.envelope_sha256,
+            "envelope": envelope,
+        }
+        action.refresh_from_db()
+        assert action.state == ActionState.ENQUEUED and action.enqueued_at is not None
+
+    def test_an_unset_inbox_is_unavailable_and_says_so(self, caplog):
+        action, envelope = sealed_action()
+
+        with caplog.at_level(logging.WARNING, logger="identity.inbox"), pytest.raises(inbox.InboxUnavailable):
+            inbox.send_action(action, envelope)
+
+        assert f"action_id={action.action_id}; the inbox URL is unset" in caplog.text
+        action.refresh_from_db()
+        assert action.state == ActionState.RECEIVED
+
+    def test_a_failed_send_leaves_the_row_received(self, vault_queues):
+        action, envelope = sealed_action()
+        error = ClientError({"Error": {"Code": "ThrottlingException", "Message": ""}}, "SendMessage")
+
+        with mock.patch.object(sqs, "send_to_inbox", side_effect=error), pytest.raises(inbox.InboxUnavailable):
+            inbox.send_action(action, envelope)
+
+        action.refresh_from_db()
+        assert (action.state, action.enqueued_at) == (ActionState.RECEIVED, None)
+
+    def test_a_row_the_vault_has_answered_isnt_moved_back(self, vault_queues):
+        action, envelope = sealed_action(state=ActionState.PROCESSED)
+
+        inbox.send_action(action, envelope)
+
+        action.refresh_from_db()
+        assert action.state == ActionState.PROCESSED
