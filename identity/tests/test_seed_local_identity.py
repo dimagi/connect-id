@@ -136,3 +136,22 @@ def test_says_so_when_the_key_doesnt_come(local, vault_queues):
 def test_needs_the_vaults_queues(local):
     with pytest.raises(CommandError, match="queues aren't set"):
         run("--wait=0")
+
+
+def test_names_the_command_the_inbox_didnt_take_and_sends_it_when_run_again(local, vault_queues, monkeypatch):
+    send_command = seed.inbox.send_command
+
+    def unavailable(pk):
+        raise seed.inbox.InboxUnavailable()
+
+    monkeypatch.setattr(seed.inbox, "send_command", unavailable)
+    with pytest.raises(CommandError) as refused:
+        run("--wait=0")
+    command = VaultCommand.objects.get()
+    assert f"create_vault {command.command_id}" in str(refused.value)
+    assert "running the seed again sends the rest" in str(refused.value)
+
+    monkeypatch.setattr(seed.inbox, "send_command", send_command)
+    run("--wait=0")
+
+    assert vault_queues.count("inbox") == 1

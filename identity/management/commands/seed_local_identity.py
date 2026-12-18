@@ -116,16 +116,20 @@ def _demo_member(application, *, username, password, phone):
 
 
 def _send_pending_commands(vault):
-    """Send the vault's pending commands now, rather than leave them to Celery."""
+    """Send the vault's pending commands now, oldest first, rather than leave them to Celery. One that isn't taken
+    stops the seed; those already sent stay sent, and running the seed again sends the rest."""
     if not sqs.inbox_configured():
         raise CommandError(
             "The vault's queues aren't set: set IDENTITY_VAULT_INBOX_URL and IDENTITY_VAULT_OUTBOX_URL."
         )
-    for command in VaultCommand.objects.filter(vault=vault, state=CommandState.PENDING):
+    for command in VaultCommand.objects.filter(vault=vault, state=CommandState.PENDING).order_by("pk"):
         try:
             inbox.send_command(command.pk)
         except inbox.InboxUnavailable:
-            raise CommandError("The local vault's inbox didn't take the command: is its harness up?") from None
+            raise CommandError(
+                f"The local vault's inbox didn't take {command.command} {command.command_id}: is its harness up? "
+                "Commands already sent stay sent; running the seed again sends the rest."
+            ) from None
 
 
 def _wait_for_key(vault, seconds):
