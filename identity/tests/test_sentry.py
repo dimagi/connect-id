@@ -189,3 +189,22 @@ def test_a_failing_rotation_never_sends_its_note(sentry_events, monkeypatch):
     [event] = sentry_events
     assert "sys.argv" not in event.get("extra", {})
     assert note not in json.dumps(event)
+
+
+@pytest.mark.parametrize(
+    "note",
+    [["--note", "lost laptop"], ["--note=lost laptop"], ["--not", "lost laptop"]],
+    ids=["--note x", "--note=x", "--not x"],
+)
+def test_any_event_whose_command_line_has_a_note_loses_it(note):
+    """An error can come before identity code runs, as in Django's startup, so not only identity events."""
+    argv = ["manage.py", "rotate_transport_key", "vlt_x:t1", "--admin=ops", *note]
+    event = {"message": "startup failed", "extra": {"sys.argv": argv, "other": 1}}
+
+    assert before_send(event, {})["extra"] == {"other": 1}
+
+
+def test_another_events_command_line_is_kept():
+    argv = ["manage.py", "migrate", "--noinput"]
+
+    assert before_send({"message": "migrate failed", "extra": {"sys.argv": argv}}, {})["extra"] == {"sys.argv": argv}

@@ -11,6 +11,10 @@ identity event loses:
 - a database error's message, which becomes its class and the constraint it broke, since PostgreSQL's message can
   quote the failing row.
 
+Any event, identity or not, also loses its command line if it carries a note (`--note`): a management command's note
+is never logged, and an error can come before any identity code runs, such as during Django's startup. Other events
+keep their command line.
+
 The SQS client is boto3, but boto3 doesn't make an event an identity event: every send and receive of identity's
 goes through `identity.sqs`, which is on the stack, while S3 storage elsewhere in PersonalID also runs through
 boto3 and keeps its variables.
@@ -23,9 +27,13 @@ from urllib.parse import urlsplit
 IDENTITY_MODULES = ("identity", "identity_protocols")
 IDENTITY_PATH_PREFIXES = ("/admin/identity/",)
 DATABASE_ERROR_MODULES = ("django.db.utils", "psycopg2", "psycopg2.errors")
+# --note, and argparse's one unambiguous abbreviation of it.
+NOTE_OPTIONS = ("--note", "--not")
 
 
 def before_send(event, hint):
+    if _has_a_note(_command_line(event)):
+        event["extra"].pop("sys.argv")
     if not _is_identity_event(event):
         return event
     for frame in _frames(event):
@@ -40,6 +48,18 @@ def before_send(event, hint):
         if value.get("module") in DATABASE_ERROR_MODULES:
             value["value"] = f"{value.get('type')} on constraint {constraint}" if constraint else value.get("type")
     return event
+
+
+def _command_line(event):
+    extra = event.get("extra")
+    return extra.get("sys.argv") if isinstance(extra, dict) else None
+
+
+def _has_a_note(argv):
+    """Whether a command line passes a note, as `--note <value>` or `--note=<value>`."""
+    return isinstance(argv, list) and any(
+        isinstance(arg, str) and arg.split("=", 1)[0] in NOTE_OPTIONS for arg in argv
+    )
 
 
 def _is_identity_event(event):
