@@ -35,10 +35,10 @@ class Command(BaseCommand):
         except services.IdentityChangeRefused as refused:
             raise CommandError(REFUSALS.get(refused.code, f"Not rotated: {refused.code}.")) from None
         log_entry(
-            change.actor, key, CHANGE, f"Retired ({change.reason}); sent rotate_transport_key {command.command_id}."
+            change.actor, key, CHANGE, f"Retired ({change.reason}); queued rotate_transport_key {command.command_id}."
         )
         self.stdout.write(
-            f"Retired {key.kid} and sent rotate_transport_key {command.command_id}. Its Applications show no key "
+            f"Retired {key.kid} and queued rotate_transport_key {command.command_id}. Its Applications show no key "
             "until the vault publishes the next one."
         )
 

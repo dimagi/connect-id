@@ -141,6 +141,7 @@ class TestDeleteByVaultKey:
 
         assert done.status_code == 302
         command = VaultCommand.objects.get()
+        assert page_messages(done) == [f"Queued delete_entry {command.command_id}."]
         assert (command.command, command.args["vault_key"], command.args["reason"]) == (
             "delete_entry",
             enrolment.vault_key,
@@ -187,8 +188,9 @@ class TestDeleteUnderAConsentReference:
         assert ("Vault entries", 2) in confirm.context["confirmation"]
         assert ("Consent references", "palm-consent-v2") in confirm.context["confirmation"]
 
-        run_action(su_client, "delete_enrolled_vault_keys", rows, apply="1", confirm="1", **fields)
+        done = run_action(su_client, "delete_enrolled_vault_keys", rows, apply="1", confirm="1", **fields)
 
+        assert page_messages(done) == ["Queued 2 delete_entry commands."]
         assert sorted(VaultCommand.objects.values_list("args__vault_key", flat=True)) == sorted(
             [first.vault_key, second.vault_key]
         )
@@ -275,6 +277,7 @@ class TestOtherActions:
         response = run_action(su_client, "retry_create_vault", [waiting, active])
 
         assert list(VaultCommand.objects.values_list("vault", "command")) == [(waiting.pk, "create_vault")]
+        assert f"{waiting}: queued create_vault again." in page_messages(response)
         assert any("VAULT_NOT_PENDING_KEYS" in m for m in page_messages(response))
 
     def test_revoke_then_reinstate(self, su_client):

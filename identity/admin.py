@@ -202,8 +202,8 @@ class VaultAdmin(ReadOnlyAdmin):
         for vault in queryset:
             with self.refusal_reported(request, vault):
                 command = services.retry_create_vault(vault, actor=request.user)
-                self.log_change(request, vault, f"Sent create_vault again: command {command.command_id}.")
-                self.message_user(request, f"{vault}: sent create_vault again.")
+                self.log_change(request, vault, f"Queued create_vault again: command {command.command_id}.")
+                self.message_user(request, f"{vault}: queued create_vault again.")
 
 
 @admin.register(TransportKey)
@@ -288,8 +288,8 @@ class ApplicationAdmin(ReadOnlyAdmin):
             with self.refusal_reported(request, application):
                 change = services.AdminChange(request.user, data["reason"], data["note"])
                 command = services.delete_entry(application, data["vault_key"], change)
-                self.log_change(request, application, f"Sent delete_entry {command.command_id} ({data['reason']}).")
-                self.message_user(request, f"Sent delete_entry {command.command_id}.")
+                self.log_change(request, application, f"Queued delete_entry {command.command_id} ({data['reason']}).")
+                self.message_user(request, f"Queued delete_entry {command.command_id}.")
 
         return self.action_page(
             request,
@@ -404,13 +404,13 @@ class IdentityActionAdmin(VaultKeySlugColumn, ReadOnlyAdmin):
             ]
 
         def apply(data):
-            # All or nothing: a refusal for one entry sends none, and the commands go out once this commits.
+            # All or nothing: a refusal for one entry queues none, and the commands are sent once this commits.
             change = services.AdminChange(request.user, data["reason"], data["note"])
             with self.refusal_reported(request, "These enrolments' entries"), transaction.atomic():
                 for row in enrolments.values():
                     command = services.delete_entry(row.application, row.vault_key, change)
-                    self.log_change(request, row, f"Sent delete_entry {command.command_id} ({data['reason']}).")
-                self.message_user(request, f"Sent {len(enrolments)} delete_entry commands.")
+                    self.log_change(request, row, f"Queued delete_entry {command.command_id} ({data['reason']}).")
+                self.message_user(request, f"Queued {len(enrolments)} delete_entry commands.")
 
         return self.action_page(
             request,

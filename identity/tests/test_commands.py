@@ -96,11 +96,15 @@ class TestRotateTransportKey:
             )
 
         command = VaultCommand.objects.get()
-        assert output.startswith(f"Retired {key.kid} and sent rotate_transport_key {command.command_id}.")
+        assert output.startswith(f"Retired {key.kid} and queued rotate_transport_key {command.command_id}.")
         key.refresh_from_db()
         assert key.retired_at is not None
         assert (command.args["kid"], command.reason, command.note) == (key.kid, "compromise", "lost laptop")
-        assert LogEntry.objects.get(object_id=str(key.pk)).action_flag == CHANGE
+        history = LogEntry.objects.get(object_id=str(key.pk))
+        assert (history.action_flag, history.change_message) == (
+            CHANGE,
+            f"Retired (compromise); queued rotate_transport_key {command.command_id}.",
+        )
         assert "action=rotate_transport_key" in caplog.text and "lost laptop" not in caplog.text
 
     @pytest.mark.parametrize(

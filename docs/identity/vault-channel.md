@@ -63,10 +63,10 @@ change to its history. A free-text note stays in PersonalID and is never logged.
 
 | Where | Function | What it does |
 |---|---|---|
-| Vaults | Ask again for the keys of vaults still waiting for them | Sends `create_vault` again. Safe to repeat |
+| Vaults | Ask again for the keys of vaults still waiting for them | Queues `create_vault` again. Safe to repeat |
 | Applications | Set the status: on, draining or off | `draining` still takes uploads |
 | Applications | Edit the capture values | Checked against the config schema's modality |
-| Applications | Delete a vault entry by its vault key | Sends `delete_entry`. The vault's delete rate limit doesn't count it, and an operator can undo it within 72 hours |
+| Applications | Delete a vault entry by its vault key | Queues `delete_entry`. The vault's delete rate limit doesn't count it, and an operator can undo it within 72 hours |
 | Application members | Revoke | Uploads are still accepted for 14 days |
 | Application members | Reinstate, keeping the uaid | |
 | Ledger | Delete the vault entries these enrolments made | For a withdrawn consent: one `delete_entry` per distinct vault key |
@@ -80,7 +80,7 @@ in the admin history and the security log.
 | Command | What it does |
 |---|---|
 | `create_identity_application --tenant-ref … --external-ref … --name … [--vault …]` | Provisions a tenant and an Application, made once per external ref. A new vault gets `create_vault`; an existing one of the tenant's gets `register_application` |
-| `rotate_transport_key <kid> --reason … [--note …]` | Retires a transport key after a compromise and sends `rotate_transport_key`. Until the vault publishes the next key, the Application config shows none, so callouts are unavailable |
+| `rotate_transport_key <kid> --reason … [--note …]` | Retires a transport key after a compromise and queues `rotate_transport_key`. Until the vault publishes the next key, the Application config shows none, so callouts are unavailable |
 
 ## What gets logged
 
