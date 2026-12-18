@@ -175,10 +175,11 @@ class TestRecording:
         other = record(worker_a)
         action, ids = submission(worker_a)
 
-        with mock.patch.object(loop, "_holder", return_value=other), pytest.raises(IntegrityError):
+        with mock.patch.object(loop, "_holder", return_value=other) as holder, pytest.raises(IntegrityError):
             with loop.recording(action, ids):
                 raise IntegrityError
 
+        holder.assert_not_called()
         other.refresh_from_db()
         assert other.flags == []
 
