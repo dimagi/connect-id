@@ -208,3 +208,14 @@ def test_another_events_command_line_is_kept():
     argv = ["manage.py", "migrate", "--noinput"]
 
     assert before_send({"message": "migrate failed", "extra": {"sys.argv": argv}}, {})["extra"] == {"sys.argv": argv}
+
+
+def test_a_message_events_own_stack_trace_counts_and_loses_its_variables():
+    """With attach_stacktrace on, a message event carries its frames at the top level, not under an exception."""
+    frame = {"module": "identity.outbox", "vars": {"result": {"verify": {"score": 0.91}}}}
+    event = {"message": "drain slow", "stacktrace": {"frames": [frame]}, "request": {"query_string": "q=someone"}}
+
+    scrubbed = before_send(event, {})
+
+    assert "vars" not in scrubbed["stacktrace"]["frames"][0]
+    assert "query_string" not in scrubbed["request"]

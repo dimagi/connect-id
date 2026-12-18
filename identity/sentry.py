@@ -80,8 +80,10 @@ def _exception_values(event):
 
 
 def _frames(event):
+    """Every frame in the event: its exceptions', its threads', and a message event's own stack trace."""
     stacks = [value.get("stacktrace") for value in _exception_values(event)]
     stacks += [thread.get("stacktrace") for thread in (event.get("threads") or {}).get("values") or []]
+    stacks.append(event.get("stacktrace"))
     for stack in stacks:
         yield from (stack or {}).get("frames") or []
 
