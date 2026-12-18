@@ -9,7 +9,7 @@ pytestmark = pytest.mark.django_db
 
 def test_the_switch_is_off_until_someone_turns_it_on():
     """The switch is made off by hand before deploy (flags/README.md). If it isn't, its first read makes it, off,
-    so the identity URLs stay closed either way (07 §1.3).
+    so the identity URLs stay closed either way.
     """
     Switch.objects.filter(name=IDENTITY_SERVICES).delete()
 

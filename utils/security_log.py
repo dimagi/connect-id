@@ -32,6 +32,9 @@ ACCOUNT_UNLOCKED = "account_unlocked"
 ACCOUNT_RECOVERED = "account_recovered"
 RECOVERY_PIN_CHANGED = "recovery_pin_changed"
 PASSWORD_CHANGED = "password_changed"
+# Identity Services
+IDENTITY_ADMIN_ACTION = "identity_admin_action"
+IDENTITY_OUTBOX_UNAPPLIED = "identity_outbox_unapplied"
 
 UNSAFE_VALUE = "?"
 _SAFE_VALUE = re.compile(r"[A-Za-z0-9_.:@+\-]{1,64}")

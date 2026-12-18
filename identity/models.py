@@ -1,23 +1,19 @@
-"""Identity Services' data in PersonalID (07 §2): tenants, vaults and their transport keys, Applications with their
-members and model resources, the action ledger and what hangs off it, vault commands, withdrawal events, and the
-servers allowed to call the identity API.
+"""Identity Services' data in PersonalID: tenants, vaults and their transport keys, Applications with their members
+and model resources, the action ledger and what hangs off it, vault commands, withdrawal events, and the servers
+allowed to call the identity API.
 
-Section references such as "07 §2.2" are to the Identity Services design record: 02 is the concept review, 04 the
-work units, 05 the action protocol, 07 the server APIs and 08 the threat model. D-numbers are its decisions
-(02 §5), R-numbers its data-handling requirements (02 §3.1), and P1a, P2b, PR1a and OPS6 are units in 04 §5.
-
-- **Every row of identity data names its tenant and vault** (07 §2.2, D47 item 9), so a tenant's or vault's data
-  can be listed and removed by hand. `VaultScoped` fills both in from the row's parent and refuses copies that
+- **Every row of identity data names its tenant and vault**, so a tenant's or vault's data can be listed and
+  removed by hand. `VaultScoped` fills both in from the row's parent and refuses copies that
   disagree with it. Composite foreign keys (migration 0001) hold the same rule for writes that skip `save()`,
   and keep the other cross-row links inside one Application or vault. The exceptions are `Tenant`, `Resource`,
   `IdentityClient` and `IdentitySlug` (which reaches them through its action). `Vault` names just its tenant. A
-  `SubmissionRejection` whose Application is unknown names neither (07 §2.2).
-- **Nothing here holds an envelope** (D21). The ledger keeps only its SHA-256 and size. Of the tables a
+  `SubmissionRejection` whose Application is unknown names neither.
+- **Nothing here holds an envelope.** The ledger keeps only its SHA-256 and size. Of the tables a
   submission writes, only `ActionMetadata.text` is wide enough for one. `tests/test_schema.py` checks the
   migrated schema.
-- **Composite IDs are opaque** (D5a). Action IDs and vault keys are stored as given and never parsed. The ID loop
-  (P2a) reserves their slugs in `IdentitySlug`.
-- **FKs are PROTECT** (07 §2.4). Identity data is kept for the PoC and removed only by hand. The one exception is
+- **Composite IDs are opaque.** Action IDs and vault keys are stored as given and never parsed. The ID loop
+  reserves their slugs in `IdentitySlug`.
+- **FKs are PROTECT.** Identity data is kept for the PoC and removed only by hand. The one exception is
   a rejection's link to the earlier action of a collision, which may be another tenant's (`SubmissionRejection`).
 """
 
@@ -36,35 +32,35 @@ from oauth2_provider.generators import generate_client_id
 
 from identity import ids
 
-COMPOSITE_ID_LENGTH = 64  # action IDs and vault keys (05 §1.2)
+COMPOSITE_ID_LENGTH = 64  # action IDs and vault keys
 KID_LENGTH = 64
 SHA256_LENGTH = 64  # lowercase hex
-CODE_LENGTH = 40  # result, rejection and flag codes (05 §6)
-COMMAND_LENGTH = 40  # command names (07 §6.2)
-REF_LENGTH = 64  # case IDs and consent references (05 §1.1, §2)
-REASON_CODE_LENGTH = 64  # delete reasons (05 §3.3) and other reason codes
+CODE_LENGTH = 40  # result, rejection and flag codes
+COMMAND_LENGTH = 40  # command names
+REF_LENGTH = 64  # case IDs and consent references
+REASON_CODE_LENGTH = 64  # delete reasons and other reason codes
 LABEL_LENGTH = 64  # short labels, such as an identity client's environment
 EXTERNAL_REF_LENGTH = 128
 NAME_LENGTH = 255
-NOTE_LENGTH = 200  # free text kept beside a change, never sent (07 §6.2)
+NOTE_LENGTH = 200  # free text kept beside a change, never sent
 CHOICE_LENGTH = 16
 ALG_LENGTH = 32
-RESOURCE_NAME_LENGTH = 64  # a model bundle's name and version (05 §8)
+RESOURCE_NAME_LENGTH = 64  # a model bundle's name and version
 CLIENT_ID_LENGTH = 100  # as django-oauth-toolkit's client IDs
 SECRET_HASH_LENGTH = 128  # as Django's password hashes
-METADATA_MAX_LENGTH = 16 * 1024  # 05 §4
+METADATA_MAX_LENGTH = 16 * 1024  # a metadata document's largest size, in bytes
 MAX_FLAGS = 8
 
 CODE_CHAR = "[A-Z0-9_]"
 CODE = rf"[A-Z]{CODE_CHAR}{{0,{CODE_LENGTH - 1}}}"
 COMMAND_NAME = rf"[a-z][a-z_]{{0,{COMMAND_LENGTH - 1}}}"
-# 05 §4's canonical metadata text is printable ASCII throughout, so its length in characters is its size in bytes.
+# Canonical metadata text is printable ASCII throughout, so its length in characters is its size in bytes.
 PRINTABLE_ASCII = r"[ -~]*"
 
-# Who may issue what (07 §6.2): an identity client only provisions. Every other command is a PersonalID admin's.
+# Who may issue what: an identity client only provisions. Every other command is a PersonalID admin's.
 CLIENT_COMMANDS = ("create_vault", "register_application", "register_model")
 
-# A new member's uaid is minted again if it collides (07 §2.1). With 50 random bits, a second try is already
+# A new member's uaid is minted again if it collides. With 50 random bits, a second try is already
 # vanishingly rare.
 UAID_MINT_ATTEMPTS = 5
 MEMBER_UAID_UNIQUE = "identity_member_uaid_unique"
@@ -131,7 +127,7 @@ class ActionType(models.TextChoices):
 
 
 class ActionState(models.TextChoices):
-    """The ledger's states (07 §2.3). Rows never move backwards."""
+    """The ledger's states. Rows never move backwards."""
 
     RECEIVED = "received"
     ENQUEUED = "enqueued"
@@ -172,16 +168,16 @@ class ScopeMismatchError(ValueError):
 
 
 class IdentityClient(models.Model):
-    """A server allowed to call the identity API, with its own secret and permissions (07 §4.1, D47 item 1).
+    """A server allowed to call the identity API, with its own secret and permissions.
 
-    The secret is shown once, when P3 creates the client, and kept only as a `GeneratedSecretHasher` hash
+    The secret is shown once, when the client is created, and kept only as a `GeneratedSecretHasher` hash
     (`users.hashers.make_secret_password`). Admin lists neither.
     """
 
     name = models.CharField(max_length=NAME_LENGTH)
     client_id = models.CharField(max_length=CLIENT_ID_LENGTH, unique=True, default=generate_client_id, editable=False)
     secret_hash = models.CharField(max_length=SECRET_HASH_LENGTH, editable=False)
-    # Such as "connect-production". Only Connect production is registered (D47 item 2).
+    # Such as "connect-production". Only Connect production is registered.
     environment = models.CharField(max_length=LABEL_LENGTH)
     can_provision = models.BooleanField(default=False)
     can_manage_members = models.BooleanField(default=False)
@@ -195,8 +191,8 @@ class IdentityClient(models.Model):
 
 
 class ProvisionedByClient(models.Model):
-    """A row an identity client provisions (07 §4.2), or a superuser makes by hand, with `external_ref` as its
-    idempotency key: one row per client and ref (07 §2.2). A plain unique constraint treats every null
+    """A row an identity client provisions, or a superuser makes by hand, with `external_ref` as its
+    idempotency key: one row per client and ref. A plain unique constraint treats every null
     `created_by` as distinct, so the rows made by hand get a constraint of their own.
     """
 
@@ -221,7 +217,7 @@ class ProvisionedByClient(models.Model):
 
 
 class Tenant(ProvisionedByClient):
-    """One per Connect organisation (D37). Its `external_ref` is `connect:org:<pk>`."""
+    """One per Connect organisation. Its `external_ref` is `connect:org:<pk>`."""
 
     tenant_id = models.CharField(
         max_length=ids.TENANT_ID.length, unique=True, default=ids.new_tenant_id, editable=False
@@ -242,10 +238,10 @@ class Tenant(ProvisionedByClient):
 
 
 class Vault(models.Model):
-    """One data container in the vault service, holding its own keys (D19). It names just its tenant.
+    """One data container in the vault service, holding its own keys. It names just its tenant.
 
     `environment` is the vault account it lives in. A vault becomes `removed` only on the vault's `vault_removed`
-    event (07 §6.3).
+    event.
     """
 
     vault_id = models.CharField(max_length=ids.VAULT_ID.length, unique=True, default=ids.new_vault_id, editable=False)
@@ -275,7 +271,7 @@ class Vault(models.Model):
 
 
 class VaultScoped(models.Model):
-    """A row of identity data that names its tenant and vault directly (07 §2.2, D47 item 9).
+    """A row of identity data that names its tenant and vault directly.
 
     Both are copies of what the row's parent names: the foreign key named by `scope_from`, whose model has a
     `scope`. `save()` fills in a missing copy and refuses one that differs, so writers set only the parent. A
@@ -346,8 +342,8 @@ class_prepared.connect(_check_scope_from)
 
 
 class TransportKey(VaultScoped):
-    """A vault's public transport key, as the vault publishes it (07 §6.3). A vault has at most one unretired key:
-    a key is retired only after a compromise (D35), and its replacement is published after that.
+    """A vault's public transport key, as the vault publishes it. A vault has at most one unretired key: a key
+    is retired only after a compromise, and its replacement is published after that.
     """
 
     scope_from = "vault"
@@ -355,8 +351,8 @@ class TransportKey(VaultScoped):
     kid = models.CharField(max_length=KID_LENGTH, unique=True)
     alg = models.CharField(max_length=ALG_LENGTH)  # the key's own algorithm, RSA-OAEP-256
     public_key = models.TextField()  # SubjectPublicKeyInfo DER, base64url
-    # Reserved (D46): null until signed transport keys are built. Text, not JSON, so it can be served byte for
-    # byte as the vault publishes it (07 §3.2).
+    # Reserved: null until signed transport keys are built. Text, not JSON, so the Application config can serve it
+    # byte for byte as the vault publishes it.
     signature = models.TextField(null=True, blank=True)
     published_at = models.DateTimeField()
     retired_at = models.DateTimeField(null=True, blank=True)
@@ -384,8 +380,8 @@ class TransportKey(VaultScoped):
 
 
 class Resource(models.Model):
-    """A model bundle (05 §8), immutable once created. Model files and thresholds are always uploaded, never
-    committed (D50 A5). Its `palm_model.json` carries the model's default threshold (D49).
+    """A model bundle, immutable once created. Model files and thresholds are always uploaded, never committed to
+    a repository. Its `palm_model.json` carries the model's default threshold.
     """
 
     resource_id = models.CharField(
@@ -415,11 +411,12 @@ class Resource(models.Model):
 
 
 class Application(VaultScoped, ProvisionedByClient):
-    """Identity Services config for one Connect opportunity, with its own vault or an existing one (D37). Its
+    """Identity Services config for one Connect opportunity, with its own vault or an existing one. Its
     `external_ref` is `connect:opportunity:<uuid>`.
 
-    `provisioning` until its vault's keys publish, then `on` (D47 item 3). `draining` and `off` are set in admin
-    only (D42, D47 item 4). `modalities` holds the capture values (OPS6).
+    `provisioning` until its vault's keys publish, then `on`. `draining` and `off` are set in admin only; `draining`
+    still takes uploads, so actions already captured arrive. `modalities` holds the capture values the Application
+    config serves.
     """
 
     scope_from = "vault"
@@ -453,8 +450,8 @@ class Application(VaultScoped, ProvisionedByClient):
 
 
 class ApplicationResource(VaultScoped):
-    """An Application's link to a model resource (07 §2.2's `resources`). Each link is a row of its own, so a unit
-    can act when one is made (P4 sends `register_model`, 07 §6.2) and keep data about it.
+    """An Application's link to a model resource. Each link is a row of its own, so code can act when one is made
+    (such as sending the vault `register_model`) and keep data about it.
 
     Link by creating one of these: `application.resources.add()` skips `save()`, so it wouldn't name the scope.
     """
@@ -477,14 +474,14 @@ class ApplicationResource(VaultScoped):
 class ApplicationMember(VaultScoped):
     """A PersonalID user's membership of an Application, and their `uaid` in it.
 
-    The `uaid` is minted when the membership is first saved (05 §1.1). Membership rows are never deleted, so a
+    The `uaid` is minted when the membership is first saved. Membership rows are never deleted, so a
     `uaid` is never reused. Re-adding a revoked member clears `revoked_at` and keeps the `uaid`.
     """
 
     scope_from = "application"
 
     application = models.ForeignKey(Application, on_delete=models.PROTECT, related_name="members")
-    # The PersonalID account, never the phone number (02 §2.5).
+    # The PersonalID account, never the phone number.
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="identity_memberships")
     uaid = models.CharField(max_length=ids.UAID_CHARS, editable=False)
     role = models.CharField(max_length=CHOICE_LENGTH, choices=MemberRole.choices, default=MemberRole.WORKER)
@@ -526,9 +523,9 @@ def _violated_constraint(error):
 
 
 class IdentityAction(VaultScoped):
-    """The ledger: one row per action PersonalID accepted (07 §2.2, §2.3).
+    """The ledger: one row per action PersonalID accepted.
 
-    There is no envelope column (D21). The header fields are copies from the parsed protected header, and the
+    There is no envelope column. The header fields are copies from the parsed protected header, and the
     envelope is known only by its SHA-256 and size. `flags` holds codes such as `ID_COLLISION`: an array of at
     most `MAX_FLAGS` codes rather than JSON, so that no ledger column can hold an envelope. Its submitter is a
     member of its Application (a composite foreign key in migration 0001).
@@ -550,7 +547,7 @@ class IdentityAction(VaultScoped):
     case_id = models.CharField(max_length=REF_LENGTH)
     consent_ref = models.CharField(max_length=REF_LENGTH, null=True, blank=True)
     device_created_at = models.DateTimeField()
-    # Set once, at the first receipt. It judges `kid` validity and the 14-day grace (D35).
+    # Set once, at the first receipt. It judges `kid` validity and the 14-day grace.
     received_at = models.DateTimeField(default=timezone.now)
     enqueued_at = models.DateTimeField(null=True, blank=True)
     processed_at = models.DateTimeField(null=True, blank=True)
@@ -595,11 +592,11 @@ class IdentityAction(VaultScoped):
 
 
 class IdentitySlug(models.Model):
-    """The slug registry: every slug the ID loop has reserved, unique across roles and schemes (05 §1.3 step 6). An
+    """The slug registry: every slug the ID loop has reserved, unique across roles and schemes. An
     enrolment reserves its action ID's slug and its new vault key's.
 
-    Lookups use full IDs, never slugs alone (D32). `full_id` is indexed so admin can show an ID's slug by looking
-    it up by its full ID, without parsing it (D5a, D5c).
+    Lookups use full IDs, never slugs alone. `full_id` is indexed so admin can show an ID's slug by looking
+    it up by its full ID, without parsing it.
     """
 
     slug = models.UUIDField(primary_key=True)
@@ -615,7 +612,7 @@ class IdentitySlug(models.Model):
 
 
 class ActionMetadata(VaultScoped):
-    """The metadata document submitted with an enrol or verify (05 §4). Kept as the exact text, not JSON, so
+    """The metadata document submitted with an enrol or verify. Kept as the exact text, not JSON, so
     `meta_sha256` stays checkable, and in its own table so the ledger stays narrow.
     """
 
@@ -628,7 +625,7 @@ class ActionMetadata(VaultScoped):
     class Meta:
         verbose_name_plural = "action metadata"
         constraints = [
-            # Backstops for P2b's checks of 05 §4's canonical text and its 16 KiB. Printable ASCII is one byte a
+            # Backstops for the submission's checks of the canonical text and its 16 KiB. Printable ASCII is one byte a
             # character, so the length check counts bytes.
             models.CheckConstraint(
                 name="identity_metadata_text_printable_ascii", condition=_matches("text", PRINTABLE_ASCII)
@@ -640,8 +637,8 @@ class ActionMetadata(VaultScoped):
 
 
 class ActionResult(VaultScoped):
-    """The vault's result for an action, as received (05 §6). Scores and `verify.pairs` live here and nowhere else
-    in PersonalID (08 §7).
+    """The vault's result for an action, as received. Scores and `verify.pairs` live here and nowhere else in
+    PersonalID.
     """
 
     scope_from = "action"
@@ -656,11 +653,11 @@ class ActionResult(VaultScoped):
 
 
 class SubmissionRejection(VaultScoped):
-    """A submission refused after authentication (07 §3.3). It holds no payload.
+    """A submission refused after authentication. It holds no payload.
 
-    Its tenant and vault are null exactly when its Application is unknown, the one exception to 07 §2.2's rule;
-    such a row is associable only with its user. Flagged rows are forwarded to the vault as flag notices (07 §6.2,
-    D47 item 7).
+    Its tenant and vault are null exactly when its Application is unknown, the one exception to the rule that every
+    row names them; such a row is associable only with its user. Flagged rows are forwarded to the vault as flag
+    notices.
     """
 
     scope_from = "application"
@@ -672,12 +669,13 @@ class SubmissionRejection(VaultScoped):
     application = models.ForeignKey(
         Application, on_delete=models.PROTECT, null=True, blank=True, related_name="rejections"
     )
-    # Kept only if it passes the ID loop's step 1.
+    # Each kept only if it has an ID's syntax. A flag notice carries both.
     claimed_action_id = models.CharField(max_length=COMPOSITE_ID_LENGTH, null=True, blank=True)
+    claimed_vault_key = models.CharField(max_length=COMPOSITE_ID_LENGTH, null=True, blank=True)
     type = models.CharField(max_length=CHOICE_LENGTH, choices=ActionType.choices, null=True, blank=True)
     code = models.CharField(max_length=CODE_LENGTH)
     flagged = models.BooleanField(default=False)
-    # The earlier action of a collision. Slugs are unique across every tenant (D32), so it may be another
+    # The earlier action of a collision. Slugs are unique across every tenant, so it may be another
     # tenant's. Its full ID is kept as a value, which the flag notice sends, and the link is cleared rather than
     # blocking the removal of that tenant's rows.
     related_action = models.ForeignKey(
@@ -700,8 +698,7 @@ class SubmissionRejection(VaultScoped):
 
 
 class VaultCommand(VaultScoped):
-    """A command sent to a vault, with who issued it and why (R8; 07 §6.2). The vault processes each `command_id`
-    once (D47 item 10c).
+    """A command sent to a vault, with who issued it and why. The vault processes each `command_id` once.
 
     Exactly one issuer is set: a PersonalID admin or an identity client, the inbox message's `issued_by.kind`. An
     identity client issues only `CLIENT_COMMANDS`. `note` stays here and is never sent.
@@ -721,7 +718,7 @@ class VaultCommand(VaultScoped):
     reason = models.CharField(max_length=REASON_CODE_LENGTH, blank=True)
     note = models.CharField(max_length=NOTE_LENGTH, blank=True)
     state = models.CharField(max_length=CHOICE_LENGTH, choices=CommandState.choices, default=CommandState.PENDING)
-    # The inbox message's `issued_at`, and the age the re-send task (P1b) judges an unsent command by.
+    # The inbox message's `issued_at`, and the age the re-send task judges an unsent command by.
     issued_at = models.DateTimeField(default=timezone.now)
     sent_at = models.DateTimeField(null=True, blank=True)
     acknowledged_at = models.DateTimeField(null=True, blank=True)
@@ -746,7 +743,8 @@ class VaultCommand(VaultScoped):
 
 
 class WithdrawalEvent(VaultScoped):
-    """One entry in Connect's withdrawals feed (07 §4.5); `id` is the feed cursor.
+    """One entry in Connect's withdrawals feed; `id` is the feed cursor. Events are recorded as they arrive, so the
+    vault's order is `occurred_at`'s, not the cursor's.
 
     `source_action` or `source_command` is the device delete or admin delete it follows, or for a reinstatement,
     the delete that was undone. Exactly one is set, and it is in the event's Application (an action) or vault (a

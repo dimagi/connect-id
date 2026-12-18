@@ -1,8 +1,8 @@
-"""Only reviewed columns in the identity app can hold an envelope (07 §8; D21: the envelope lives only in request
-memory and in the inbox message).
+"""Only reviewed columns in the identity app can hold an envelope: the envelope is never stored, and lives only
+in request memory and in the inbox message.
 
 The check reads the migrated schema, not the models, so it covers what production gets. A compact JWE carries
-its content key wrapped by the 3072-bit transport key (05 §5): 384 bytes, 512 base64url characters, and 342
+its content key wrapped by the 3072-bit transport key: 384 bytes, 512 base64url characters, and 342
 even for a 2048-bit key. So a column that holds at most `MAX_SAFE_CHARS` characters can't hold one:
 
 - boolean, date and time, numeric and UUID columns hold no text;
@@ -34,25 +34,25 @@ ARRAY_CATEGORY = "A"
 # here, with its reason.
 WIDE_COLUMNS = {
     ("identity_actionmetadata", "text"): (
-        "the metadata document, checked against meta_sha256 and its allow-list schema before it is stored (P2b, 05 §4)"
+        "the metadata document, checked against meta_sha256 and its allow-list schema before it is stored"
     ),
-    ("identity_actionresult", "result"): "the vault's result (05 §6), from the outbox (07 §6.3)",
-    ("identity_application", "id_schemes"): "the Application's allowed ID schemes, default ['uk-1'] (05 §1.3)",
-    ("identity_application", "modalities"): "the Application's capture values (OPS6), set in admin (07 §5)",
-    ("identity_resource", "manifest_text"): "a model bundle's manifest, registered by P4's register_model_bundle",
-    ("identity_resource", "files"): "the file list from a model bundle's manifest (P4)",
-    ("identity_resource", "requires"): "the runtime needs from a model bundle's manifest (P4)",
-    ("identity_resource", "provenance"): "the provenance from a model bundle's manifest (P4)",
-    ("identity_transportkey", "public_key"): "a public key, published by the vault (07 §6.3)",
-    ("identity_transportkey", "signature"): "reserved and null (D46); published by the vault (07 §6.3)",
-    ("identity_vaultcommand", "args"): "a command's arguments, built by PersonalID (07 §6.2)",
-    ("identity_vaultcommand", "result"): "the vault's command result (07 §6.3)",
+    ("identity_actionresult", "result"): "the vault's result, from the outbox",
+    ("identity_application", "id_schemes"): "the Application's allowed ID schemes, default ['uk-1']",
+    ("identity_application", "modalities"): "the Application's capture values, set in admin",
+    ("identity_resource", "manifest_text"): "a model bundle's manifest, as registered with the bundle",
+    ("identity_resource", "files"): "the file list from a model bundle's manifest",
+    ("identity_resource", "requires"): "the runtime needs from a model bundle's manifest",
+    ("identity_resource", "provenance"): "the provenance from a model bundle's manifest",
+    ("identity_transportkey", "public_key"): "a public key, published by the vault",
+    ("identity_transportkey", "signature"): "reserved and null; published by the vault",
+    ("identity_vaultcommand", "args"): "a command's arguments, built by PersonalID",
+    ("identity_vaultcommand", "result"): "the vault's command result",
 }
 
 # Array columns with a cardinality check, and that bound. test_arrays_are_bounded checks each.
 BOUNDED_ARRAYS = {("identity_identityaction", "flags"): MAX_FLAGS}
 
-# The tables a phone's submission writes to (07 §3.3 step 13, and refusals).
+# The tables a phone's submission writes to, whether it is accepted or refused.
 SUBMISSION_TABLES = {
     "identity_identityaction",
     "identity_identityslug",

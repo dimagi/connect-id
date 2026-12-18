@@ -1,0 +1,53 @@
+{% extends "admin/base_site.html" %}
+{# An identity admin action's form, then its confirmation if it has one (identity.admin.ReadOnlyAdmin.action_page). #}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{{ changelist_url }}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>For: {{ count }} {% if count == 1 %}{{ opts.verbose_name }}{% else %}{{ opts.verbose_name_plural }}{% endif %}</p>
+  <form method="post">{% csrf_token %}
+    {% if confirmation %}
+      <fieldset class="module aligned">
+        <h2>Confirm</h2>
+        {% for label, value in confirmation %}
+          <div class="form-row"><label>{{ label }}</label><div class="readonly">{{ value }}</div></div>
+        {% endfor %}
+      </fieldset>
+      {% for field in form %}{{ field.as_hidden }}{% endfor %}
+      <input type="hidden" name="apply" value="1">
+    {% else %}
+      <fieldset class="module aligned">
+        {{ form.non_field_errors }}
+        {% for field in form %}
+          <div class="form-row">
+            {{ field.errors }}
+            {{ field.label_tag }}
+            {{ field }}
+            {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+          </div>
+        {% endfor %}
+      </fieldset>
+    {% endif %}
+    {# The selection as the changelist posted it: with "select all", Django rebuilds the queryset from select_across. #}
+    {% for pk in selected %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ pk }}">{% endfor %}
+    {% if select_across %}<input type="hidden" name="select_across" value="1">{% endif %}
+    <input type="hidden" name="action" value="{{ action }}">
+    <div class="submit-row">
+      {% if confirmation %}
+        <input type="submit" name="confirm" value="Confirm" class="default">
+      {% else %}
+        <input type="submit" name="apply" value="Continue" class="default">
+      {% endif %}
+      <a href="{{ changelist_url }}" class="closelink">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

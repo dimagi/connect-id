@@ -32,7 +32,7 @@ from identity.models import (
 from users.factories import UserFactory
 from users.hashers import make_secret_password
 
-RSA_3072_SPKI_BYTES = 422  # the DER size of a 3072-bit RSA public key, as transport keys are (05 §5)
+RSA_3072_SPKI_BYTES = 422  # the DER size of a 3072-bit RSA public key, as transport keys are
 UUID_TEXT_LENGTH = 36
 
 
@@ -114,7 +114,7 @@ class ApplicationMemberFactory(DjangoModelFactory):
 
 
 def _uk1(member):
-    """A `uk-1` ID as CommCare mints one (05 §1.2)."""
+    """A `uk-1` ID as CommCare mints one: the member's uaid and a random UUID."""
     return f"uk-1-{member.uaid}-{uuid4()}"
 
 
@@ -140,7 +140,7 @@ class IdentityActionFactory(DjangoModelFactory):
 
 class IdentitySlugFactory(DjangoModelFactory):
     """Reserves the slug of an action's ID (or, with role=vault_key, of its vault key). `uk-1` defines the
-    slug as the ID's final UUID (05 §1.2); production code leaves that to the ID loop (P2a).
+    slug as the ID's final UUID; production code leaves that to the ID loop.
     """
 
     class Meta:

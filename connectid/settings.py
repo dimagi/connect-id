@@ -23,6 +23,8 @@ from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration, ignore_logger_for_events
 from sentry_sdk.integrations.redis import RedisIntegration
 
+from identity.sentry import before_send as identity_before_send
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -313,6 +315,15 @@ CACHES = {
         "KEY_PREFIX": "throttle",
         "OPTIONS": {"socket_connect_timeout": 1, "socket_timeout": 1},
     },
+    # Locks that span workers and hosts, such as the one that keeps identity's outbox drains from overlapping
+    # (identity.outbox.run_drain). Not fail-soft: if Redis is down, a run that needs its lock fails rather than
+    # running unguarded.
+    "locks": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": env("RATE_LIMIT_REDIS_URL", default=CELERY_BROKER_URL),
+        "KEY_PREFIX": "lock",
+        "OPTIONS": {"socket_connect_timeout": 1, "socket_timeout": 1},
+    },
     # In front of the runtime settings (django-constance) in the database. Shared, so an admin edit reaches
     # every process at once. If Redis is down, reads go to the database instead (utils.cache).
     "constance": {
@@ -344,6 +355,10 @@ SENTRY_DATA_COLLECTION = {
     "url_query_params": _SENTRY_DENYLIST,
     "stack_frame_variables": {"mode": "denylist"},
 }
+# Identity events (a stack through the identity app or identity-protocols, or a request under /admin/identity/) lose
+# their frame variables, request body and query string, and a database error's message becomes its class and
+# constraint. Other events pass unchanged. See identity/sentry.py.
+SENTRY_BEFORE_SEND = identity_before_send
 
 if SENTRY_DSN:
     ignore_logger_for_events("django.security.DisallowedHost")
@@ -365,6 +380,7 @@ if SENTRY_DSN:
         environment=SENTRY_ENVIRONMENT,
         traces_sampler=traces_sampler,
         data_collection=SENTRY_DATA_COLLECTION,
+        before_send=SENTRY_BEFORE_SEND,
     )
 
 SECRET_KEY = env(
@@ -381,6 +397,18 @@ if PLAYSTORE_INTEGRITY_DISABLED and not DEBUG:
     raise ImproperlyConfigured("PLAYSTORE_INTEGRITY_DISABLED requires DEBUG=True.")
 
 CONNECT_DISABLED = env.bool("CONNECT_DISABLED", default=False)
+
+# Identity Services: the vault's queues (identity.sqs). With the queue URLs unset, the identity app sends nothing
+# and its outbox drain does nothing. The URLs hold the vault account's ID, so production keeps them in Secrets Manager.
+IDENTITY_VAULT_ENVIRONMENT = env("IDENTITY_VAULT_ENVIRONMENT", default="local")
+IDENTITY_VAULT_REGION = env("IDENTITY_VAULT_REGION", default="eu-west-1")
+IDENTITY_VAULT_INBOX_URL = env("IDENTITY_VAULT_INBOX_URL", default="")
+IDENTITY_VAULT_OUTBOX_URL = env("IDENTITY_VAULT_OUTBOX_URL", default="")
+IDENTITY_VAULT_OUTBOX_DLQ_URL = env("IDENTITY_VAULT_OUTBOX_DLQ_URL", default="")
+# A local SQS endpoint, such as a moto server, in place of AWS's.
+IDENTITY_SQS_ENDPOINT_URL = env("IDENTITY_SQS_ENDPOINT_URL", default="")
+if IDENTITY_SQS_ENDPOINT_URL and not DEBUG:
+    raise ImproperlyConfigured("IDENTITY_SQS_ENDPOINT_URL requires DEBUG=True.")
 # Accept messages, with or without attachments, on messaging/create_message/. Off until storage and
 # expiry are live.
 RICH_MESSAGING_ENABLED = env.bool("RICH_MESSAGING_ENABLED", default=False)
