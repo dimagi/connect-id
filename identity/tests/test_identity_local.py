@@ -30,14 +30,15 @@ def test_points_personalid_at_the_vaults_local_queues(vault_harness_queues):
     assert settings["IDENTITY_SQS_ENDPOINT_URL"] == identity_local.MOTO_ENDPOINT
 
 
-def test_keeps_the_developers_aws_profile_from_personalid(vault_harness_queues, monkeypatch):
+@pytest.mark.parametrize("variable", ["AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN"])
+def test_keeps_the_developers_aws_identity_from_personalid(vault_harness_queues, monkeypatch, variable):
     client, _ = vault_harness_queues
-    monkeypatch.setenv("AWS_PROFILE", "real-account")
+    monkeypatch.setenv(variable, "real-account")
     monkeypatch.setattr(identity_local, "moto_client", lambda: client)
 
     env, _ = identity_local.personalid_env()
 
-    assert "AWS_PROFILE" not in env
+    assert variable not in env
     assert env["AWS_ACCESS_KEY_ID"] == identity_local.LOCAL_CREDENTIALS["AWS_ACCESS_KEY_ID"]
 
 

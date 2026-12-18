@@ -37,6 +37,8 @@ INBOX_QUEUE = "vault-inbox"
 OUTBOX_QUEUE = "vault-outbox"
 # moto takes any credentials; these are the vault's compose's placeholders.
 LOCAL_CREDENTIALS = {"AWS_ACCESS_KEY_ID": "local", "AWS_SECRET_ACCESS_KEY": "local"}
+# Where a developer's own AWS identity can come from, besides the keys LOCAL_CREDENTIALS replaces.
+DEVELOPER_AWS_VARIABLES = frozenset({"AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN"})
 
 
 def local_settings(sqs_client):
@@ -71,9 +73,9 @@ def personalid_env():
             f"The vault's queues ({INBOX_QUEUE}, {OUTBOX_QUEUE}) aren't on its moto server at {MOTO_ENDPOINT}: "
             "check that the vault's `make up` finished, and its compose port and queue names."
         )
-    # A developer's AWS profile never reaches PersonalID's processes here: they talk only to moto, with its
-    # placeholder credentials, and a profile could name a real account.
-    env = {name: value for name, value in os.environ.items() if name != "AWS_PROFILE"}
+    # A developer's AWS profile and session token never reach PersonalID's processes here: they talk only to moto,
+    # with its placeholder credentials, and a profile or token could name a real account.
+    env = {name: value for name, value in os.environ.items() if name not in DEVELOPER_AWS_VARIABLES}
     return env | settings, settings
 
 
