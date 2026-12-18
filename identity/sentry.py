@@ -1,9 +1,10 @@
 """What Sentry may receive from identity code.
 
 An identity event is one whose stack passes through the `identity` app or identity-protocols, or that comes from a
-request under the identity admin (`/admin/identity/`). Identity code holds envelopes, metadata documents and the
-vault's results, and an identity admin page can render a result or a note, or be searched by username. So an
-identity event loses:
+request under the identity admin (`/admin/identity/`) or the mobile identity endpoints (`/identity/`). Identity code
+holds envelopes, metadata documents and the vault's results; a mobile request's body is an envelope and its metadata,
+even in a frame that isn't identity code; and an identity admin page can render a result or a note, or be searched by
+username. So an identity event loses:
 - every frame's local variables;
 - the request body and query string;
 - the command line, which sentry-sdk's argv integration adds as `extra["sys.argv"]`, since a management command's
@@ -25,7 +26,7 @@ settings.py imports this before Django is set up, so it imports nothing from Dja
 from urllib.parse import urlsplit
 
 IDENTITY_MODULES = ("identity", "identity_protocols")
-IDENTITY_PATH_PREFIXES = ("/admin/identity/",)
+IDENTITY_PATH_PREFIXES = ("/admin/identity/", "/identity/")
 DATABASE_ERROR_MODULES = ("django.db.utils", "psycopg2", "psycopg2.errors")
 # --note, and argparse's one unambiguous abbreviation of it.
 NOTE_OPTIONS = ("--note", "--not")

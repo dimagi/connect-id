@@ -137,14 +137,12 @@ def test_an_identity_event_loses_the_request_body_and_query_string():
     }
 
 
-def test_a_request_under_the_identity_admin_counts_without_identity_frames():
+@pytest.mark.parametrize("path", ["/admin/identity/applicationmember/", "/identity/actions/"])
+def test_a_request_under_the_identity_admin_or_mobile_routes_counts_without_identity_frames(path):
     frame = {"module": "django.template.base", "vars": {"value": {"verify": {"score": 0.91}}}}
     event = {
         "exception": {"values": [{"type": "ValueError", "stacktrace": {"frames": [frame]}}]},
-        "request": {
-            "url": "https://connectid.dimagi.com/admin/identity/applicationmember/",
-            "query_string": "q=someone",
-        },
+        "request": {"url": f"https://connectid.dimagi.com{path}", "query_string": "q=someone"},
     }
 
     scrubbed = before_send(event, {})

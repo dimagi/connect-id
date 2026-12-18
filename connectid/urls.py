@@ -27,6 +27,7 @@ admin.site.index_template = "admin/personalid_admin_index.html"
 urlpatterns = [
     path("users/", include("users.urls")),
     path("messaging/", include("messaging.urls")),
+    path("identity/", include("identity.urls")),
     path("toggles/", include("flags.urls")),
     path("admin/", admin.site.urls),
     path("o/", include("oauth2_provider.urls", namespace="oauth2_provider")),

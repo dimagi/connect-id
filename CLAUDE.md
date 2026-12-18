@@ -62,6 +62,7 @@ deploy/             # Kamal 2 deployment config (deploys run from CI only, see R
 - `docs/security-logging.md` - Security events (failed logins, refusals, account changes): fields, the event list, and how to add one
 - `docs/otp-flows.md` - Every OTP send/confirm endpoint, the device model behind it, auth per caller, and rate-limit/attempt rules
 - `docs/identity/vault-channel.md` - PersonalID's SQS channel to the identity vault: what it sends, what it applies from the outbox, retries and dead letters, the identity admin functions and commands, and what's logged
+- `docs/identity/mobile-api.md` - The mobile identity endpoints: Basic-only sign-in and the Application config
 
 ## Tech Stack
 
