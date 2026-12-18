@@ -1,9 +1,11 @@
 import logging
 from io import StringIO
+from unittest import mock
 
 import pytest
 from django.contrib.admin.models import ADDITION, CHANGE, LogEntry
 from django.core.management import CommandError, call_command
+from django.db import DatabaseError
 
 from identity.factories import TransportKeyFactory, VaultFactory
 from identity.models import Application, ApplicationStatus, VaultCommand, VaultState
@@ -130,6 +132,20 @@ class TestRotateTransportKey:
 
         key.refresh_from_db()
         assert key.retired_at is None
+
+    def test_a_failing_history_write_rotates_nothing(self, admin_user, django_capture_on_commit_callbacks):
+        key = TransportKeyFactory()
+        failing = mock.patch(
+            "identity.management.commands.rotate_transport_key.log_entry", side_effect=DatabaseError("disk full")
+        )
+
+        with failing, django_capture_on_commit_callbacks() as sends, pytest.raises(DatabaseError):
+            run("rotate_transport_key", key.kid, f"--admin={admin_user.username}", "--reason=compromise")
+
+        key.refresh_from_db()
+        assert key.retired_at is None
+        assert not VaultCommand.objects.exists()
+        assert sends == []
 
     def test_a_retired_key_stays_retired_once(self, admin_user):
         key = TransportKeyFactory()

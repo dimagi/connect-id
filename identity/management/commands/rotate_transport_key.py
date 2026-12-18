@@ -1,5 +1,6 @@
 from django.contrib.admin.models import CHANGE
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from identity import services
 from identity.management.admin import add_admin_argument, get_admin, log_entry
@@ -24,6 +25,8 @@ class Command(BaseCommand):
         parser.add_argument("--reason", required=True, help="A short code, such as compromise. It is logged.")
         parser.add_argument("--note", default="", help="Optional free text, kept with the command and never logged.")
 
+    # The rotation and its admin history commit together, or neither does.
+    @transaction.atomic
     def handle(self, *args, **options):
         change = services.AdminChange(get_admin(options["admin"]), options["reason"], options["note"])
         key = _transport_key(options["kid"])
