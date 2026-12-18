@@ -289,9 +289,18 @@ class TestOtherActions:
         member.refresh_from_db()
         assert member.revoked_at is not None
 
-        run_action(su_client, "reinstate", [member])
+        # Picking the action only shows its form: one misclick reinstates nobody.
+        form = run_action(su_client, "reinstate", [member])
+        assert b"Reinstate members" in form.content
+        member.refresh_from_db()
+        assert member.revoked_at is not None
+
+        run_action(su_client, "reinstate", [member], apply="1", reason="appeal_upheld")
         member.refresh_from_db()
         assert member.revoked_at is None
+        assert LogEntry.objects.filter(object_id=str(member.pk)).latest("pk").change_message == (
+            "Reinstated (appeal_upheld)."
+        )
 
     @pytest.mark.parametrize(
         "model, actions",

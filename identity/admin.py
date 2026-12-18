@@ -25,7 +25,7 @@ from django.urls import path, reverse
 from kombu.exceptions import OperationalError as KombuOperationalError
 
 from . import services, sqs, tasks
-from .forms import CaptureValuesForm, DeleteByVaultKeyForm, DeleteReasonForm, RevokeForm, StatusForm
+from .forms import CaptureValuesForm, DeleteByVaultKeyForm, DeleteReasonForm, ReinstateForm, RevokeForm, StatusForm
 from .models import (
     FLAGGED,
     ActionMetadata,
@@ -333,11 +333,14 @@ class ApplicationMemberAdmin(ReadOnlyAdmin):
 
     @admin.action(description="Reinstate, keeping the uaid", permissions=["identity_admin"])
     def reinstate(self, request, queryset):
-        for member in queryset:
-            with self.refusal_reported(request, member):
-                services.reinstate_member(member, actor=request.user)
-                self.log_change(request, member, "Reinstated.")
-                self.message_user(request, f"{member}: reinstated.")
+        def apply(data):
+            for member in queryset:
+                with self.refusal_reported(request, member):
+                    services.reinstate_member(member, reason=data["reason"], actor=request.user)
+                    self.log_change(request, member, f"Reinstated ({data['reason']}).")
+                    self.message_user(request, f"{member}: reinstated.")
+
+        return self.action_page(request, queryset, title="Reinstate members", form_class=ReinstateForm, apply=apply)
 
 
 @admin.register(IdentityAction)

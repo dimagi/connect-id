@@ -110,3 +110,7 @@ class DeleteReasonForm(forms.Form):
 
 class RevokeForm(forms.Form):
     reason = reason_code_field()
+
+
+class ReinstateForm(forms.Form):
+    reason = reason_code_field()

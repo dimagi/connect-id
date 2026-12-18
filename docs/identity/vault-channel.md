@@ -68,7 +68,7 @@ also writes the change to its history. A free-text note stays in PersonalID and 
 | Applications | Edit the capture values | Checked against the config schema's modality |
 | Applications | Delete a vault entry by its vault key | Queues `delete_entry`. The vault's delete rate limit doesn't count it, and an operator can undo it within 72 hours |
 | Application members | Revoke | Uploads are still accepted for 14 days |
-| Application members | Reinstate, keeping the uaid | |
+| Application members | Reinstate, keeping the uaid | With a reason code, as revoking takes |
 | Ledger | Delete the vault entries these enrolments made | For a withdrawn consent: one `delete_entry` per distinct vault key |
 | Ledger | Drain the outbox dead-letter queue | Once the cause of its messages is fixed. The drain logs what it applied and left |
 

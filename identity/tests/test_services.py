@@ -1,6 +1,7 @@
 import logging
 
 import pytest
+from django.utils import timezone
 from identity_protocols.errors import Code
 
 from identity import services
@@ -188,11 +189,22 @@ class TestMembers:
         with pytest.raises(services.IdentityChangeRefused, match="MEMBER_REVOKED"):
             services.revoke_member(member, reason="suspended", actor=admin_user)
 
-        services.reinstate_member(member, actor=admin_user)
+        with pytest.raises(services.IdentityChangeRefused, match="REASON_INVALID"):
+            services.reinstate_member(member, reason="Appeal upheld!", actor=admin_user)
+        services.reinstate_member(member, reason="appeal_upheld", actor=admin_user)
         member.refresh_from_db()
         assert (member.revoked_at, member.revoke_reason, member.uaid) == (None, "", uaid)
         with pytest.raises(services.IdentityChangeRefused, match="MEMBER_ACTIVE"):
-            services.reinstate_member(member, actor=admin_user)
+            services.reinstate_member(member, reason="appeal_upheld", actor=admin_user)
+
+    def test_a_reinstatement_logs_its_reason(self, admin_user, security_log, committed):
+        member = ApplicationMemberFactory(revoked_at=timezone.now(), revoke_reason="suspended")
+
+        with committed():
+            services.reinstate_member(member, reason="appeal_upheld", actor=admin_user)
+
+        [event] = admin_events(security_log)
+        assert (event["action"], event["reason"], event["uaid"]) == ("reinstate_member", "appeal_upheld", member.uaid)
 
 
 class TestProvisioning:

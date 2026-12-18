@@ -216,14 +216,15 @@ def revoke_member(member, *, reason, actor):
     _log("revoke_member", actor, application_id=member.application.application_id, uaid=member.uaid, reason=reason)
 
 
-def reinstate_member(member, *, actor):
+def reinstate_member(member, *, reason, actor):
     """Reinstate a revoked membership, keeping its uaid."""
+    check_reason_code(reason)
     if member.revoked_at is None:
         raise IdentityChangeRefused("MEMBER_ACTIVE")
     member.revoked_at = None
     member.revoke_reason = ""
     member.save(update_fields=["revoked_at", "revoke_reason"])
-    _log("reinstate_member", actor, application_id=member.application.application_id, uaid=member.uaid)
+    _log("reinstate_member", actor, application_id=member.application.application_id, uaid=member.uaid, reason=reason)
 
 
 def log_admin_action(action, actor, **ids):
