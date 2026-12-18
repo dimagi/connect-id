@@ -361,6 +361,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "factory-boy" },
+    { name = "identity-protocols-vectors" },
     { name = "moto" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -406,6 +407,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "factory-boy", specifier = "==3.3.3" },
+    { name = "identity-protocols-vectors", url = "https://github.com/dimagi/identity-protocols/archive/4e7ec7f11e852d1804030e006f2d334fc30a0e83.tar.gz", subdirectory = "vectors" },
     { name = "moto", extras = ["sqs"], specifier = "==5.2.7" },
     { name = "pre-commit", specifier = "==4.7.0" },
     { name = "pytest", specifier = "==9.2.0" },
@@ -1169,6 +1171,12 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.23,<5" },
     { name = "referencing", specifier = ">=0.35" },
 ]
+
+[[package]]
+name = "identity-protocols-vectors"
+version = "0.2.0"
+source = { url = "https://github.com/dimagi/identity-protocols/archive/4e7ec7f11e852d1804030e006f2d334fc30a0e83.tar.gz", subdirectory = "vectors" }
+sdist = { hash = "sha256:e9753915d185dc2e30e21d36467b8d59a7fff518c352862604a8926f09606205" }
 
 [[package]]
 name = "idna"

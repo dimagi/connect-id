@@ -36,7 +36,9 @@ celery -A connectid.celery_app worker -B -l INFO
 ```
 connectid/          # Django project settings, URLs, WSGI/ASGI, Celery config
 users/              # Core app: auth, registration, credentials, phone validation
-identity/           # Identity Services (biometric vault PoC): tenants, vaults, Applications, the action ledger
+identity/           # Identity Services (biometric vault PoC): tenants, vaults, Applications, the action ledger.
+                    # Action IDs and vault keys are parsed only by identity/loop.py (the ID loop); everything
+                    # else keeps them as opaque strings
 messaging/          # Messages, channels, notifications (FCM push)
 flags/              # Feature toggles (django-waffle)
 payments/           # Payment/transaction tracking
