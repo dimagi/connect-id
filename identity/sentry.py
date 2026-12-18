@@ -11,9 +11,9 @@ identity event loses:
 - a database error's message, which becomes its class and the constraint it broke, since PostgreSQL's message can
   quote the failing row.
 
-Any event, identity or not, also loses its command line if it carries a note (`--note`): a management command's note
-is never logged, and an error can come before any identity code runs, such as during Django's startup. Other events
-keep their command line.
+An event whose command line passes a note (`--note`) is scrubbed as an identity event is, whatever its stack: a
+management command's note is never logged, and an error can come before any identity code runs, such as during
+Django's startup, where a frame still holds the command line. Other events keep their command line and variables.
 
 The SQS client is boto3, but boto3 doesn't make an event an identity event: every send and receive of identity's
 goes through `identity.sqs`, which is on the stack, while S3 storage elsewhere in PersonalID also runs through
@@ -32,15 +32,13 @@ NOTE_OPTIONS = ("--note", "--not")
 
 
 def before_send(event, hint):
-    if _has_a_note(_command_line(event)):
-        _drop_command_line(event)
-    if _is_identity_event(event):
+    if _is_identity_event(event) or _has_a_note(_command_line(event)):
         _scrub(event, hint)
     return event
 
 
 def _scrub(event, hint):
-    """What an identity event loses."""
+    """What an identity event, or one whose command line passes a note, loses."""
     for frame in _frames(event):
         frame.pop("vars", None)
     _drop_request_payload(event)

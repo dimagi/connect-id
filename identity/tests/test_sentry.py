@@ -219,3 +219,17 @@ def test_a_message_events_own_stack_trace_counts_and_loses_its_variables():
 
     assert "vars" not in scrubbed["stacktrace"]["frames"][0]
     assert "query_string" not in scrubbed["request"]
+
+
+def test_a_noted_command_lines_frames_lose_their_variables(sentry_events, monkeypatch):
+    """A command that fails before identity code runs, such as during Django's startup, still holds its note in a
+    frame: `execute_from_command_line(argv)` keeps `argv` as a local."""
+    note = f"lost laptop {secrets.token_hex(4)}"
+    argv = ["manage.py", "rotate_transport_key", "vlt_x:t1", "--admin=ops", "--reason=compromise", "--note", note]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    capture_in("django.core.management", "command_line = list(argv)\nraise RuntimeError('startup failed')", argv=argv)
+
+    [event] = sentry_events
+    assert all("vars" not in frame for frame in frames(event))
+    assert note not in json.dumps(event)
