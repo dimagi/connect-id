@@ -15,9 +15,9 @@ From connect-id's root:
     uv run python -m scripts.identity_phone replay
     uv run python -m scripts.identity_phone enroll --as-uaid OTHER   # another member's uaid: ID_NOT_OWNED
 
-It signs in as the demo member `manage.py seed_local_identity` makes (`identity.local`), and uses the first
-Application in the config unless told otherwise. The server's answers are printed as received: a phone learns
-nothing more.
+It signs in as the demo member `manage.py seed_local_identity` makes (`identity.local`), against PersonalID as
+`scripts.identity_local` runs it, and uses the first Application in the config unless told otherwise. The server's
+answers are printed as received: a phone learns nothing more.
 """
 
 import argparse
@@ -183,7 +183,10 @@ def application_config(phone, application_id):
         if application_id in (None, config["application_id"]):
             return config
     named = f"Application {application_id}" if application_id else "Application"
-    sys.exit(f"No {named} in the config: run manage.py seed_local_identity first.")
+    sys.exit(
+        f"No {named} in the config. Run manage.py seed_local_identity, and check that IDENTITY_CAPTURE_APP is set and "
+        "the Application is on; `python -m scripts.identity_local` does all three."
+    )
 
 
 def load_state():
