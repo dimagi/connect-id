@@ -1,22 +1,28 @@
 import json
 import secrets
+import sys
+from unittest import mock
 
 import pytest
 import sentry_sdk
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
+from sentry_sdk.integrations.argv import ArgvIntegration
 from sentry_sdk.transport import Transport
 
-from identity.factories import ApplicationResourceFactory
+from identity import services
+from identity.factories import ApplicationResourceFactory, TransportKeyFactory
 from identity.sentry import before_send
 from identity.sqs import Queue
+from users.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def sentry_events(settings):
-    """A Sentry client configured as production's, whose events are kept here instead of sent. The client before
-    it is put back afterwards."""
+    """A Sentry client configured as production's, with the argv integration production gets by default, whose events
+    are kept here instead of sent. The client before it is put back afterwards."""
     events = []
 
     class Capture(Transport):
@@ -30,6 +36,7 @@ def sentry_events(settings):
         dsn="https://key@sentry.invalid/1",
         transport=Capture,
         default_integrations=False,
+        integrations=[ArgvIntegration()],
         data_collection=settings.SENTRY_DATA_COLLECTION,
         before_send=settings.SENTRY_BEFORE_SEND,
     )
@@ -163,3 +170,22 @@ def test_a_thread_stack_through_identity_code_counts():
     }
 
     assert "vars" not in before_send(event, {})["threads"]["values"][0]["stacktrace"]["frames"][0]
+
+
+def test_a_failing_rotation_never_sends_its_note(sentry_events, monkeypatch):
+    """The argv integration puts the command line in `extra`, and rotate_transport_key's --note is never logged."""
+    key = TransportKeyFactory()
+    admin = UserFactory(is_superuser=True)
+    note = f"note-{secrets.token_hex(8)}"
+    arguments = [key.kid, "--admin", admin.username, "--reason", "compromise", "--note", note]
+    monkeypatch.setattr(sys, "argv", ["manage.py", "rotate_transport_key", *arguments])
+
+    with mock.patch.object(services, "rotate_transport_key", side_effect=RuntimeError("a bug")):
+        try:
+            call_command("rotate_transport_key", *arguments)
+        except RuntimeError as error:
+            sentry_sdk.capture_exception(error)
+
+    [event] = sentry_events
+    assert "sys.argv" not in event.get("extra", {})
+    assert note not in json.dumps(event)

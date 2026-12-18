@@ -6,6 +6,8 @@ vault's results, and an identity admin page can render a result or a note, or be
 identity event loses:
 - every frame's local variables;
 - the request body and query string;
+- the command line, which sentry-sdk's argv integration adds as `extra["sys.argv"]`, since a management command's
+  arguments can hold a note that is never logged;
 - a database error's message, which becomes its class and the constraint it broke, since PostgreSQL's message can
   quote the failing row.
 
@@ -31,6 +33,8 @@ def before_send(event, hint):
     if isinstance(event.get("request"), dict):
         event["request"].pop("data", None)
         event["request"].pop("query_string", None)
+    if isinstance(event.get("extra"), dict):
+        event["extra"].pop("sys.argv", None)
     constraint = _constraint(hint.get("exc_info"))
     for value in _exception_values(event):
         if value.get("module") in DATABASE_ERROR_MODULES:
