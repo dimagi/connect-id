@@ -62,7 +62,7 @@ deploy/             # Kamal 2 deployment config (deploys run from CI only, see R
 - `docs/security-logging.md` - Security events (failed logins, refusals, account changes): fields, the event list, and how to add one
 - `docs/otp-flows.md` - Every OTP send/confirm endpoint, the device model behind it, auth per caller, and rate-limit/attempt rules
 - `docs/identity/vault-channel.md` - PersonalID's SQS channel to the identity vault: what it sends, what it applies from the outbox, retries and dead letters, the identity admin functions and commands, and what's logged
-- `docs/identity/mobile-api.md` - The mobile identity endpoints: Basic-only sign-in and the Application config
+- `docs/identity/mobile-api.md` - The mobile identity endpoints: Basic-only sign-in, the Application config, each submission check with its code, IDs and collisions, the 14-day grace, and what's stored and logged
 
 ## Tech Stack
 
@@ -108,6 +108,7 @@ deploy/             # Kamal 2 deployment config (deploys run from CI only, see R
 - **Runtime settings**: Country lists (`SMS_SUPPORTED_COUNTRY_CODES`, `BLACKLISTED_COUNTRY_CODES`) and SMS/OTP limits are django-constance settings in the database, edited in admin at `/admin/constance/config/` without a restart. Read them via `constance.config`, not `django.conf.settings`. Their env vars only seed the value on first read. Cached in Redis (`constance` cache, fail-soft via `utils.cache.FailSoftRedisCache`); admin edits show at once, out-of-band DB edits within 5 minutes. In tests, set them on the autouse `config` fixture. See `docs/runtime-config.md`.
 - **Health checks**: `/up` is the container liveness probe (no dependencies). `/status/` and `/status/celery/` (django-health-check, subsets in `connectid/health_checks.py`) are for the status page; `HEALTH_CHECK_TOKENS` gates them (`Authorization: Bearer <token>` header or `?token=`), answering 404 otherwise.
 - **Identity changes**: every change to identity data goes through `identity/services.py`, which checks it, refuses it with `IdentityChangeRefused` and a code, or logs it as `identity_admin_action`. Admin actions and management commands only call it. See `docs/identity/vault-channel.md`.
+- **Identity envelopes are never stored**: a phone's envelope lives only in its request and the vault's inbox message; the ledger keeps its SHA-256 and size. `identity/tests/test_schema.py` fails if a new identity column could hold one, and Sentry's identity hook strips request bodies and frame variables. See `docs/identity/mobile-api.md`.
 
 ## Testing
 

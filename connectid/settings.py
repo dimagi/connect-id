@@ -231,6 +231,7 @@ REST_FRAMEWORK = {
         "user": "10000/day",
         # The mobile identity endpoints' own scopes (identity.throttles).
         "identity_config": "120/hour",
+        "identity_actions": "1200/hour",
     },
     # DRF's handler, plus a security event for each refused request (utils.security_log).
     "EXCEPTION_HANDLER": "utils.rest_framework.exception_handler",

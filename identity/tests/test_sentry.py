@@ -7,8 +7,6 @@ import pytest
 import sentry_sdk
 from django.core.management import call_command
 from django.db import IntegrityError, transaction
-from sentry_sdk.integrations.argv import ArgvIntegration
-from sentry_sdk.transport import Transport
 
 from identity import services
 from identity.factories import ApplicationResourceFactory, TransportKeyFactory
@@ -17,31 +15,6 @@ from identity.sqs import Queue
 from users.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def sentry_events(settings):
-    """A Sentry client configured as production's, with the argv integration production gets by default, whose events
-    are kept here instead of sent. The client before it is put back afterwards."""
-    events = []
-
-    class Capture(Transport):
-        def capture_envelope(self, envelope):
-            event = envelope.get_event()
-            if event is not None:
-                events.append(event)
-
-    previous = sentry_sdk.get_client()
-    sentry_sdk.init(
-        dsn="https://key@sentry.invalid/1",
-        transport=Capture,
-        default_integrations=False,
-        integrations=[ArgvIntegration()],
-        data_collection=settings.SENTRY_DATA_COLLECTION,
-        before_send=settings.SENTRY_BEFORE_SEND,
-    )
-    yield events
-    sentry_sdk.get_global_scope().set_client(previous)
 
 
 CAPTURE = """

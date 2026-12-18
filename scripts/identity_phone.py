@@ -131,11 +131,12 @@ def context_for(action_type):
 
 class Action(NamedTuple):
     """The action a phone uploads: its type, the vault key a verify or delete names (an enrolment mints its own), and
-    the hand captured."""
+    the hand captured. `document` adds fields to its metadata document, for tests of the server's checks."""
 
     type: str
     vault_key: str | None = None
     hand: str = "left"
+    document: dict | None = None
 
 
 def build_upload(config, action):
@@ -155,7 +156,7 @@ def build_upload(config, action):
     body = {}
     if action.type != "delete":
         captured = len(sealed.get("templates") or sealed["samples"])
-        text = text_of(metadata(action.type, captured, model_sha256, action.hand))
+        text = text_of(metadata(action.type, captured, model_sha256, action.hand) | (action.document or {}))
         header |= {"model_sha256": model_sha256, "meta_sha256": sha256_hex(text)}
         body["metadata"] = b64url_encode(text)
     body["envelope"] = seal(header, text_of(sealed), b64url_decode(config["encryption"]["public_key"]))

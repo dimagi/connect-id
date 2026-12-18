@@ -12,9 +12,9 @@ from rest_framework.views import APIView
 from waffle.decorators import waffle_switch
 
 from flags.const import IDENTITY_SERVICES
-from identity import config
+from identity import config, submissions
 from identity.permissions import UsableAccount
-from identity.throttles import IdentityConfigThrottle
+from identity.throttles import IdentityActionsThrottle, IdentityConfigThrottle
 from users.auth import DeviceBasicAuthentication
 
 logger = logging.getLogger(__name__)
@@ -38,3 +38,15 @@ class ApplicationsView(MobileView):
         applications = config.configs_for(request.user, timezone.now())
         logger.info("identity config: applications=%d", len(applications))
         return Response({"applications": applications})
+
+
+class ActionsView(MobileView):
+    """POST identity/actions/. Nothing before it reads the body: it is read as raw bytes, after its
+    declared length is checked, and parsed strictly by the submission itself."""
+
+    throttle_classes = [*api_settings.DEFAULT_THROTTLE_CLASSES, IdentityActionsThrottle]
+
+    def post(self, request):
+        submission = submissions.Submission(request.user, timezone.now())
+        response = submission.run(request.headers.get("content-length"), lambda: request.body)
+        return Response(response.body, status=response.status, headers=response.headers)

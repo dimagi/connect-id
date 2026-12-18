@@ -7,12 +7,15 @@ from unittest import mock
 import boto3
 import identity_protocols_vectors as vectors
 import pytest
+import sentry_sdk
 from django.utils import timezone
 from moto import mock_aws
 from oauth2_provider.contrib.rest_framework import OAuth2Authentication
 from oauth2_provider.models import AccessToken
 from rest_framework.request import Request
 from rest_framework.test import APIClient, APIRequestFactory
+from sentry_sdk.integrations.argv import ArgvIntegration
+from sentry_sdk.transport import Transport
 from waffle.testutils import override_switch
 
 from flags.const import IDENTITY_SERVICES
@@ -165,3 +168,28 @@ def bearer(user):
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION=authorization)
     return client
+
+
+@pytest.fixture
+def sentry_events(settings):
+    """A Sentry client configured as production's, with the argv integration production gets by default, whose events
+    are kept here instead of sent. The client before it is put back afterwards."""
+    events = []
+
+    class Capture(Transport):
+        def capture_envelope(self, envelope):
+            event = envelope.get_event()
+            if event is not None:
+                events.append(event)
+
+    previous = sentry_sdk.get_client()
+    sentry_sdk.init(
+        dsn="https://key@sentry.invalid/1",
+        transport=Capture,
+        default_integrations=False,
+        integrations=[ArgvIntegration()],
+        data_collection=settings.SENTRY_DATA_COLLECTION,
+        before_send=settings.SENTRY_BEFORE_SEND,
+    )
+    yield events
+    sentry_sdk.get_global_scope().set_client(previous)
