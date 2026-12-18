@@ -240,6 +240,33 @@ class TestDeleteUnderAConsentReference:
             row.vault_key for row in rows
         )
 
+    def test_a_row_matching_after_the_review_stops_the_confirm(self, su_client):
+        """Under "select all", Confirm would act on what matches by then, so a confirmation is bound to the rows it
+        showed: one that starts matching meanwhile makes Confirm queue nothing and show the confirmation again."""
+        application = ApplicationFactory()
+        rows = [IdentityActionFactory(application=application, consent_ref="palm-consent-v2") for _ in range(2)]
+        url = f"{changelist(IdentityAction)}?q=palm-consent-v2"
+        page = su_client.post(
+            url,
+            {
+                "action": "delete_enrolled_vault_keys",
+                "index": "0",
+                "select_across": "1",
+                "_selected_action": rows[0].pk,
+            },
+        )
+        confirm = su_client.post(url, posted_back(page, apply="1", reason="consent_withdrawn", note=""))
+        assert ("Vault entries", 2) in confirm.context["confirmation"]
+        IdentityActionFactory(application=application, consent_ref="palm-consent-v2")
+
+        again = su_client.post(url, posted_back(confirm, confirm="Confirm"))
+
+        assert not VaultCommand.objects.exists()
+        assert ("Vault entries", 3) in again.context["confirmation"]
+        assert any("selection changed since it was reviewed" in m for m in page_messages(again))
+        su_client.post(url, posted_back(again, confirm="Confirm"))
+        assert VaultCommand.objects.count() == 3
+
     def test_rows_with_no_enrolment_send_nothing(self, su_client):
         verify = IdentityActionFactory(type=ActionType.VERIFY)
 
