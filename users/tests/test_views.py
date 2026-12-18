@@ -116,7 +116,7 @@ def test_create_update_device__update_old_device(user):
 
 
 def test_otp_generation(user):
-    with mock.patch("users.models.send_sms"):
+    with mock.patch("delivery.channels.DeliveryChannel.send_otp"):
         phone_device, _ = PhoneDevice.objects.get_or_create(phone_number=user.phone_number, user=user)
         phone_device.generate_challenge()
 
@@ -125,7 +125,7 @@ def test_otp_generation(user):
 
 
 def test_otp_generation_after_two_minutes(user):
-    with mock.patch("users.models.send_sms") as send_sms:
+    with mock.patch("delivery.channels.DeliveryChannel.send_otp") as send_sms:
         phone_device, _ = PhoneDevice.objects.get_or_create(phone_number=user.phone_number, user=user)
         phone_device.generate_challenge()
         token = phone_device.token
@@ -145,7 +145,7 @@ def test_otp_generation_after_two_minutes(user):
 
 
 def test_otp_generation_after_five_minutes(user):
-    with mock.patch("users.models.send_sms") as send_sms:
+    with mock.patch("delivery.channels.DeliveryChannel.send_otp") as send_sms:
         phone_device, _ = PhoneDevice.objects.get_or_create(phone_number=user.phone_number, user=user)
         phone_device.generate_challenge()
         token = phone_device.token
@@ -183,7 +183,7 @@ class TestValidatePhone:
     @pytest.mark.django_db
     def test_resend_inside_cooldown_reports_the_wait(self, auth_device, user):
         device = PhoneDeviceFactory(user=user, phone_number=user.phone_number)
-        with mock.patch("users.models.send_sms") as mock_send_sms:
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp") as mock_send_sms:
             device.generate_challenge()
             assert mock_send_sms.call_count == 1
 
@@ -197,7 +197,7 @@ class TestValidatePhone:
     @pytest.mark.django_db
     def test_resend_after_cooldown_sends_a_new_code(self, auth_device, user):
         device = PhoneDeviceFactory(user=user, phone_number=user.phone_number)
-        with mock.patch("users.models.send_sms") as mock_send_sms:
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp") as mock_send_sms:
             device.generate_challenge()
             device.refresh_from_db()
             device.otp_last_sent = now() - timedelta(minutes=2)
@@ -211,7 +211,7 @@ class TestValidatePhone:
     @pytest.mark.django_db
     def test_user_otp_limit_returns_429(self, auth_device, user, config):
         config.OTP_USER_HOURLY_LIMIT = 1
-        with mock.patch("users.models.send_sms") as mock_send_sms:
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp") as mock_send_sms:
             PhoneDeviceFactory(user=user).generate_challenge()
             response = auth_device.post(reverse("validate_phone"))
 
@@ -251,7 +251,7 @@ class TestConfirmOTP:
 
     def test_correct_code_validates_phone(self, auth_device, user):
         device = PhoneDeviceFactory(user=user, phone_number=user.phone_number)
-        with mock.patch("users.models.send_sms"):
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp"):
             device.generate_challenge()
 
         response = auth_device.post(reverse("confirm_otp"), data={"token": device.token})
@@ -295,7 +295,7 @@ class TestAddCredential:
         assert response.status_code == 401
         assert response.json() == {"error_code": ErrorCodes.INVALID_CREDENTIALS}
 
-    @patch("users.models.send_sms")
+    @patch("delivery.channels.DeliveryChannel.send_otp")
     def test_success(self, mock_add_credential, credential_issuing_client, credential_issuing_authority, user):
         app_id = uuid.uuid4().hex
         payload = {
@@ -323,7 +323,7 @@ class TestAddCredential:
         assert cred.type == "DELIVER"
         assert cred.app_id == app_id
 
-    @patch("users.models.send_sms")
+    @patch("delivery.channels.DeliveryChannel.send_otp")
     def test_bulk_add(self, mock_add_credential, credential_issuing_client):
         users = UserFactory.create_batch(2)
         app_id = uuid.uuid4().hex
@@ -355,7 +355,7 @@ class TestAddCredential:
         assert Credential.objects.all().count() == 2
         assert UserCredential.objects.all().count() == 2
 
-    @patch("users.models.send_sms")
+    @patch("delivery.channels.DeliveryChannel.send_otp")
     def test_partial_fail(self, mock_add_credential, credential_issuing_client, user):
         app_id = uuid.uuid4().hex
         payload = {
@@ -437,7 +437,7 @@ class TestAddCredential:
         assert Credential.objects.all().count() == 1
         assert UserCredential.objects.all().count() == 0
 
-    @patch("users.models.send_sms")
+    @patch("delivery.channels.DeliveryChannel.send_otp")
     def test_duplicate_request(self, mock_add_credential, credential_issuing_client, user):
         payload = {
             "credentials": [
@@ -1924,7 +1924,7 @@ class TestSendSessionOtp:
         self, authed_client_token, valid_token
     ):
         device = SessionPhoneDeviceFactory(session=valid_token, phone_number=valid_token.phone_number)
-        with mock.patch("users.models.send_sms") as mock_send_sms:
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp") as mock_send_sms:
             device.generate_challenge()
             assert mock_send_sms.call_count == 1
 
@@ -3057,7 +3057,7 @@ class TestOtpVerifyLimit:
         valid_token.is_phone_validated = False
         valid_token.save()
         device = SessionPhoneDeviceFactory(session=valid_token, phone_number=valid_token.phone_number)
-        with mock.patch("users.models.send_sms"):
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp"):
             device.generate_challenge()
 
         response = self._exhaust(
@@ -3080,7 +3080,7 @@ class TestOtpVerifyLimit:
     def test_user_phone_otp_limit(self, auth_device, user):
         """Signed-in user phone path: confirm_otp against a PhoneDevice."""
         device = PhoneDeviceFactory(user=user, phone_number=user.phone_number)
-        with mock.patch("users.models.send_sms"):
+        with mock.patch("delivery.channels.DeliveryChannel.send_otp"):
             device.generate_challenge()
         correct_token = device.token
 

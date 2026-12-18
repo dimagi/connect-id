@@ -1,11 +1,15 @@
 from twilio.base.exceptions import TwilioRestException
+from twilio.http.http_client import TwilioHttpClient
 from twilio.rest import Client
 
-from sms.base import BaseSmsVendor, SendResult, SmsMessage
+from delivery.base import SendResult
+from sms.base import BaseSmsVendor, SmsMessage
 
 
 class TwilioVendor(BaseSmsVendor):
     name = "twilio"
+
+    TIMEOUT_SECONDS = 10
 
     # Alphanumeric sender IDs registered with Twilio, by country calling code.
     SENDER_IDS = {
@@ -18,7 +22,7 @@ class TwilioVendor(BaseSmsVendor):
     }
 
     def __init__(self, account_sid: str, auth_token: str, messaging_service: str):
-        self._client = Client(account_sid, auth_token)
+        self._client = Client(account_sid, auth_token, http_client=TwilioHttpClient(timeout=self.TIMEOUT_SECONDS))
         self._messaging_service = messaging_service
 
     def get_sender(self, message: SmsMessage) -> str | None:

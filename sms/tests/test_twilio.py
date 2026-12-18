@@ -4,7 +4,8 @@ import pytest
 from phonenumber_field.phonenumber import to_python
 from twilio.base.exceptions import TwilioRestException
 
-from sms.base import SendResult, SmsMessage, SmsSendError
+from delivery.base import SendError, SendResult
+from sms.base import SmsMessage
 from sms.vendors.twilio import TwilioVendor
 
 
@@ -39,7 +40,7 @@ def test_send_invokes_twilio_client():
     breaking twilio major bump is caught in CI rather than only at runtime."""
     with mock.patch("sms.vendors.twilio.Client") as client_cls:
         vendor = TwilioVendor(account_sid="sid", auth_token="token", messaging_service="MGxxxx")
-        client_cls.assert_called_once_with("sid", "token")
+        client_cls.assert_called_once_with("sid", "token", http_client=mock.ANY)
         messages = client_cls.return_value.messages
         messages.create.return_value.sid = "SM123"
 
@@ -54,6 +55,14 @@ def test_send_invokes_twilio_client():
     assert result == SendResult(vendor="twilio", vendor_message_id="SM123")
 
 
+def test_twilio_calls_time_out_after_10_seconds():
+    """Well before gunicorn's 30 s worker timeout, so a hung call fails like any other."""
+    with mock.patch("sms.vendors.twilio.Client") as client_cls:
+        TwilioVendor(account_sid="sid", auth_token="token", messaging_service="MGxxxx")
+
+    assert client_cls.call_args.kwargs["http_client"].timeout == 10
+
+
 def test_send_omits_sender_when_not_registered(vendor):
     vendor.send(SmsMessage(to=to_python("+12025550123"), body="hi"))
 
@@ -65,7 +74,7 @@ def test_send_wraps_twilio_error_with_its_code(vendor):
         status=400, uri="/Messages", msg="unsubscribed recipient", code=21610
     )
 
-    with pytest.raises(SmsSendError) as excinfo:
+    with pytest.raises(SendError) as excinfo:
         vendor.send(SmsMessage(to=to_python("+265991234567"), body="hi"))
 
     assert excinfo.value.vendor == "twilio"
@@ -80,7 +89,7 @@ def test_wraps_twilio_error_without_a_code(vendor):
         status=503, uri="/Messages", msg="Service Unavailable"
     )
 
-    with pytest.raises(SmsSendError) as excinfo:
+    with pytest.raises(SendError) as excinfo:
         vendor.send(SmsMessage(to=to_python("+265991234567"), body="hi"))
 
     assert excinfo.value.vendor_error_code is None
