@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from identity import services
-from identity.management.admin import add_admin_argument, get_admin, log_entry
+from identity.management.admin import FullOptionNames, add_admin_argument, get_admin, log_entry
 from identity.models import NOTE_LENGTH, TransportKey
 
 REFUSALS = {
@@ -12,7 +12,7 @@ REFUSALS = {
 }
 
 
-class Command(BaseCommand):
+class Command(FullOptionNames, BaseCommand):
     help = (
         "Rotate a vault's transport key after a compromise: retire it, and the vault publishes the next. Until "
         "then its Applications show no key, so callouts are unavailable; the vault refuses envelopes under the "

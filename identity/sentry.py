@@ -14,7 +14,9 @@ username. So an identity event loses:
 
 An event whose command line passes a note (`--note`) is scrubbed as an identity event is, whatever its stack: a
 management command's note is never logged, and an error can come before any identity code runs, such as during
-Django's startup, where a frame still holds the command line. Other events keep their command line and variables.
+Django's startup, where a frame still holds the command line. Other events keep their command line and variables. A
+command that takes a note accepts its options only in full (`identity.management.admin.FullOptionNames`), and any
+prefix of `--note` down to `--n` counts as a note anyway, so an abbreviation argparse might accept is never missed.
 
 The SQS client is boto3, but boto3 doesn't make an event an identity event: every send and receive of identity's
 goes through `identity.sqs`, which is on the stack, while S3 storage elsewhere in PersonalID also runs through
@@ -28,8 +30,8 @@ from urllib.parse import urlsplit
 IDENTITY_MODULES = ("identity", "identity_protocols")
 IDENTITY_PATH_PREFIXES = ("/admin/identity/", "/identity/")
 DATABASE_ERROR_MODULES = ("django.db.utils", "psycopg2", "psycopg2.errors")
-# --note, and argparse's one unambiguous abbreviation of it.
-NOTE_OPTIONS = ("--note", "--not")
+NOTE_OPTION = "--note"
+SHORTEST_NOTE_PREFIX = "--n"
 
 
 def before_send(event, hint):
@@ -73,10 +75,13 @@ def _command_line(event):
 
 
 def _has_a_note(argv):
-    """Whether a command line passes a note, as `--note <value>` or `--note=<value>`."""
-    return isinstance(argv, list) and any(
-        isinstance(arg, str) and arg.split("=", 1)[0] in NOTE_OPTIONS for arg in argv
-    )
+    """Whether a command line passes a note: `--note`, or any prefix of it down to `--n`, alone or with `=<value>`."""
+    return isinstance(argv, list) and any(isinstance(arg, str) and _is_a_note_option(arg) for arg in argv)
+
+
+def _is_a_note_option(arg):
+    name = arg.split("=", 1)[0]
+    return len(name) >= len(SHORTEST_NOTE_PREFIX) and NOTE_OPTION.startswith(name)
 
 
 def _is_identity_event(event):
