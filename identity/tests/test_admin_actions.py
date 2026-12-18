@@ -79,14 +79,14 @@ def page_messages(response):
 
 
 class TestApplicationStatus:
-    def test_the_form_then_the_change(self, su_client, admin_user, caplog):
+    def test_the_form_then_the_change(self, su_client, admin_user, caplog, committed):
         application = ApplicationFactory(status=ApplicationStatus.ON)
 
         form = run_action(su_client, "set_status", [application])
         assert form.status_code == 200
         assert b"Set the status" in form.content
 
-        with caplog.at_level(logging.INFO, logger="connectid.security"):
+        with committed(), caplog.at_level(logging.INFO, logger="connectid.security"):
             done = run_action(
                 su_client,
                 "set_status",
@@ -127,7 +127,7 @@ class TestApplicationStatus:
 
 
 class TestDeleteByVaultKey:
-    def test_confirms_with_the_enrolment_then_sends(self, su_client):
+    def test_confirms_with_the_enrolment_then_sends(self, su_client, caplog, committed):
         enrolment = IdentityActionFactory(type=ActionType.ENROLL)
         application = enrolment.application
         fields = {"vault_key": enrolment.vault_key, "reason": "consent_withdrawn", "note": ""}
@@ -137,9 +137,11 @@ class TestDeleteByVaultKey:
         assert ("Its enrolment", enrolment) in confirm.context["confirmation"]
         assert not VaultCommand.objects.exists()
 
-        done = run_action(su_client, "delete_by_vault_key", [application], apply="1", confirm="1", **fields)
+        with committed(), caplog.at_level(logging.INFO, logger="connectid.security"):
+            done = run_action(su_client, "delete_by_vault_key", [application], apply="1", confirm="1", **fields)
 
         assert done.status_code == 302
+        assert caplog.text.count("event=identity_admin_action action=delete_entry") == 1
         command = VaultCommand.objects.get()
         assert page_messages(done) == [f"Queued delete_entry {command.command_id}."]
         assert (command.command, command.args["vault_key"], command.args["reason"]) == (
@@ -314,12 +316,13 @@ class TestOtherActions:
 class TestDrainOutboxDeadLetterQueue:
     url = reverse("admin:identity_drain_outbox_dlq")
 
-    def test_queues_the_drain_and_logs_it(self, su_client, settings, caplog):
+    def test_queues_the_drain_and_logs_it(self, su_client, settings, caplog, committed):
         settings.IDENTITY_VAULT_OUTBOX_DLQ_URL = "https://sqs.eu-west-1.amazonaws.com/1/outbox-dlq"
         assert b"Drain the dead-letter queue" in su_client.get(self.url).content
 
         with (
             mock.patch.object(tasks.drain_vault_outbox_dlq, "delay") as delay,
+            committed(),
             caplog.at_level(logging.INFO, logger="connectid.security"),
         ):
             response = su_client.post(self.url)

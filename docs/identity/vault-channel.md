@@ -58,8 +58,8 @@ is its first withdrawal at or after its latest reinstatement.
 ## Admin functions
 
 In Django admin, for superusers. Each calls `identity/services.py`, which checks the change, refuses it with
-`IdentityChangeRefused` and a code, or logs it as `identity_admin_action` with a reason code. Admin also writes the
-change to its history. A free-text note stays in PersonalID and is never logged.
+`IdentityChangeRefused` and a code, or logs it as `identity_admin_action` with a reason code once it commits. Admin
+also writes the change to its history. A free-text note stays in PersonalID and is never logged.
 
 | Where | Function | What it does |
 |---|---|---|
@@ -90,7 +90,7 @@ in the admin history and the security log.
 | `identity: <task> not queued for <pk>; the re-send task will send it` | WARNING | The Celery broker was down when the transaction committed |
 | `identity outbox drain: applied=<n> left=<n>` | INFO | Each drain run |
 | `identity_outbox_unapplied` | WARNING, `connectid.security` | A message wasn't applied: its IDs and the reason, never its contents |
-| `identity_admin_action` | INFO, `connectid.security` | An admin function changed identity data |
+| `identity_admin_action` | INFO, `connectid.security` | An admin function's change committed. A change that rolled back isn't logged |
 
 SQS errors are logged by their class and code only, since their text names the vault's account.
 See [security-logging.md](../security-logging.md) for the security events' fields.

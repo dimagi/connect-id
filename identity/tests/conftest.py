@@ -1,10 +1,12 @@
 import json
+from contextlib import contextmanager
+from unittest import mock
 
 import boto3
 import pytest
 from moto import mock_aws
 
-from identity import sqs
+from identity import sqs, tasks
 
 VAULT_REGION = "eu-west-1"
 
@@ -76,3 +78,20 @@ def offline_credentials(monkeypatch):
     sqs._cached_client.cache_clear()
     yield
     sqs._cached_client.cache_clear()
+
+
+@pytest.fixture
+def committed(django_capture_on_commit_callbacks):
+    """A context that runs what its block queued on commit as it ends, as if its transaction had committed: a test's
+    own transaction never commits. The vault send tasks aren't queued on the broker."""
+
+    @contextmanager
+    def run():
+        with (
+            mock.patch.object(tasks.send_vault_command, "delay"),
+            mock.patch.object(tasks.send_flag_notice, "delay"),
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            yield
+
+    return run

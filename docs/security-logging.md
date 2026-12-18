@@ -53,7 +53,7 @@ Refusals and failures are WARNING. Things that succeeded are INFO.
 | `account_recovered` | INFO | Recovery finished: the account has a new password, and a new device if the phone changed |
 | `recovery_pin_changed` | INFO | The user set a new backup code |
 | `password_changed` | INFO | The user changed their password |
-| `identity_admin_action` | INFO | A PersonalID admin changed identity data or ran an identity admin function, in admin or with an identity management command. Has `action`, `actor_id` and the IDs it touched (`application_id`, `vault_id`, `command_id`, `kid`, `uaid`…), and a `reason` code where the action takes one. A free-text note is kept in PersonalID (on the vault command, or in the admin history) and never logged |
+| `identity_admin_action` | INFO | A PersonalID admin changed identity data or ran an identity admin function, in admin or with an identity management command. Logged once the change commits, so one that rolled back isn't. Has `action`, `actor_id` and the IDs it touched (`application_id`, `vault_id`, `command_id`, `kid`, `uaid`…), and a `reason` code where the action takes one. A free-text note is kept in PersonalID (on the vault command, or in the admin history) and never logged |
 | `identity_outbox_unapplied` | WARNING | A message from the identity vault's outbox, or its dead-letter queue, was not applied and stays on the queue. Has `reason` (a code, or the error's class) and the message's IDs: `message_id` and, once the message passes its checks, whichever of `type`, `action_id`, `command_id`, `vault_id` and `kid` it has. Never its contents |
 
 Every 401 and 403 response has at least one event. A request that is refused with another status has one only

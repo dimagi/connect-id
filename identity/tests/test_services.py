@@ -49,6 +49,18 @@ def admin_events(caplog):
     ]
 
 
+def test_an_admin_change_is_logged_only_once_it_commits(admin_user, security_log, django_capture_on_commit_callbacks):
+    application = ApplicationFactory(status=ApplicationStatus.ON)
+
+    with django_capture_on_commit_callbacks() as on_commit:
+        services.set_application_status(application, ApplicationStatus.OFF, reason="incident", actor=admin_user)
+        assert admin_events(security_log) == []
+
+    for callback in on_commit:
+        callback()
+    assert [event["action"] for event in admin_events(security_log)] == ["set_application_status"]
+
+
 class TestVaultCommands:
     def test_a_vault_waiting_for_keys_is_asked_again(self, admin_user):
         application = ApplicationFactory()
@@ -61,12 +73,13 @@ class TestVaultCommands:
         with pytest.raises(services.IdentityChangeRefused, match="VAULT_NOT_PENDING_KEYS"):
             services.retry_create_vault(VaultFactory(state=VaultState.ACTIVE), actor=admin_user)
 
-    def test_an_admin_delete_names_its_key_and_reason_only(self, admin_user, security_log):
+    def test_an_admin_delete_names_its_key_and_reason_only(self, admin_user, security_log, committed):
         application = ApplicationFactory()
 
-        command = services.delete_entry(
-            application, VAULT_KEY, services.AdminChange(admin_user, "consent_withdrawn", "called the office")
-        )
+        with committed():
+            command = services.delete_entry(
+                application, VAULT_KEY, services.AdminChange(admin_user, "consent_withdrawn", "called the office")
+            )
 
         assert command.args == {
             "vault_id": application.vault.vault_id,
@@ -183,9 +196,12 @@ class TestMembers:
 
 
 class TestProvisioning:
-    def test_a_tenant_is_made_once_per_creator_and_ref(self, admin_user, security_log):
-        tenant, created = services.provision_tenant(external_ref="connect:org:7", name="Org", actor=admin_user)
-        again, created_again = services.provision_tenant(external_ref="connect:org:7", name="Org", actor=admin_user)
+    def test_a_tenant_is_made_once_per_creator_and_ref(self, admin_user, security_log, committed):
+        with committed():
+            tenant, created = services.provision_tenant(external_ref="connect:org:7", name="Org", actor=admin_user)
+            again, created_again = services.provision_tenant(
+                external_ref="connect:org:7", name="Org", actor=admin_user
+            )
         client_tenant, _ = services.provision_tenant(
             external_ref="connect:org:7", name="Org", client=IdentityClientFactory()
         )

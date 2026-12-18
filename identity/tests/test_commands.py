@@ -38,8 +38,8 @@ def create(admin_user, *extra, external_ref="connect:opportunity:1"):
 
 
 class TestCreateIdentityApplication:
-    def test_provisions_a_tenant_application_and_vault(self, admin_user, caplog):
-        with caplog.at_level(logging.INFO, logger="connectid.security"):
+    def test_provisions_a_tenant_application_and_vault(self, admin_user, caplog, committed):
+        with committed(), caplog.at_level(logging.INFO, logger="connectid.security"):
             output = create(admin_user)
 
         application = Application.objects.get()
@@ -83,10 +83,10 @@ class TestCreateIdentityApplication:
 
 
 class TestRotateTransportKey:
-    def test_retires_the_key_and_tells_the_vault(self, admin_user, caplog):
+    def test_retires_the_key_and_tells_the_vault(self, admin_user, caplog, committed):
         key = TransportKeyFactory()
 
-        with caplog.at_level(logging.INFO, logger="connectid.security"):
+        with committed(), caplog.at_level(logging.INFO, logger="connectid.security"):
             output = run(
                 "rotate_transport_key",
                 key.kid,
@@ -105,7 +105,8 @@ class TestRotateTransportKey:
             CHANGE,
             f"Retired (compromise); queued rotate_transport_key {command.command_id}.",
         )
-        assert "action=rotate_transport_key" in caplog.text and "lost laptop" not in caplog.text
+        assert caplog.text.count("event=identity_admin_action action=rotate_transport_key") == 1
+        assert "lost laptop" not in caplog.text
 
     @pytest.mark.parametrize(
         "kid, reason, message",
@@ -137,19 +138,25 @@ class TestRotateTransportKey:
         key.refresh_from_db()
         assert key.retired_at is None
 
-    def test_a_failing_history_write_rotates_nothing(self, admin_user, django_capture_on_commit_callbacks):
+    def test_a_failing_history_write_rotates_nothing(self, admin_user, django_capture_on_commit_callbacks, caplog):
         key = TransportKeyFactory()
         failing = mock.patch(
             "identity.management.commands.rotate_transport_key.log_entry", side_effect=DatabaseError("disk full")
         )
 
-        with failing, django_capture_on_commit_callbacks() as sends, pytest.raises(DatabaseError):
+        with (
+            failing,
+            django_capture_on_commit_callbacks(execute=True) as sends,
+            caplog.at_level(logging.INFO, logger="connectid.security"),
+            pytest.raises(DatabaseError),
+        ):
             run("rotate_transport_key", key.kid, f"--admin={admin_user.username}", "--reason=compromise")
 
         key.refresh_from_db()
         assert key.retired_at is None
         assert not VaultCommand.objects.exists()
         assert sends == []
+        assert "identity_admin_action" not in caplog.text
 
     def test_a_retired_key_stays_retired_once(self, admin_user):
         key = TransportKeyFactory()

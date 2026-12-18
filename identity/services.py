@@ -3,8 +3,9 @@ checked and logged one way.
 
 Every check a change needs is made here, and a refusal is always `IdentityChangeRefused`, with a code; callers may
 show it in friendlier words. A change made by a PersonalID admin (`actor`) is logged to `connectid.security` as
-`identity_admin_action`, with the action, the IDs it touched and its reason code. Free text, such as a
-command's note, stays in PersonalID and never reaches the log. Callers in admin also write Django's `LogEntry`.
+`identity_admin_action`, with the action, the IDs it touched and its reason code, once its transaction commits, so
+the log holds only changes that persisted. Free text, such as a command's note, stays in PersonalID and never
+reaches the log. Callers in admin also write Django's `LogEntry`.
 
 See docs/identity/vault-channel.md.
 """
@@ -12,6 +13,7 @@ See docs/identity/vault-channel.md.
 import logging
 import re
 import uuid
+from functools import partial
 from typing import NamedTuple
 
 from django.conf import settings
@@ -225,7 +227,8 @@ def reinstate_member(member, *, actor):
 
 
 def log_admin_action(action, actor, **ids):
-    """Log an admin action that changes no row here, such as draining the outbox's dead-letter queue."""
+    """Log an admin action that changes no row here, such as draining the outbox's dead-letter queue: at once,
+    outside a transaction, or when the caller's commits."""
     _log(action, actor, **ids)
 
 
@@ -240,8 +243,12 @@ def _create_vault_args(vault):
 
 
 def _log(action, actor, **ids):
+    """Log an admin's change once its transaction commits, so a change that rolled back isn't logged. Outside a
+    transaction it is logged at once."""
     if actor is not None:
-        log_security_event(IDENTITY_ADMIN_ACTION, logging.INFO, action=action, actor_id=actor.pk, **ids)
+        transaction.on_commit(
+            partial(log_security_event, IDENTITY_ADMIN_ACTION, logging.INFO, action=action, actor_id=actor.pk, **ids)
+        )
 
 
 # Provisioning and key rotation, for the management commands.
