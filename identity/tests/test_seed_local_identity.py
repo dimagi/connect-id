@@ -133,6 +133,16 @@ def test_says_so_when_the_key_doesnt_come(local, vault_queues):
         run("--wait=0.2")
 
 
+def test_never_sleeps_past_its_wait(local, vault_queues, monkeypatch):
+    slept = []
+    monkeypatch.setattr(seed.time, "sleep", slept.append)
+
+    with pytest.raises(CommandError, match="after 0.2 seconds"):
+        run("--wait=0.2")
+
+    assert slept and max(slept) <= 0.2
+
+
 def test_needs_the_vaults_queues(local):
     with pytest.raises(CommandError, match="queues aren't set"):
         run("--wait=0")

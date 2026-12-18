@@ -143,5 +143,5 @@ def _wait_for_key(vault, seconds):
         vault.refresh_from_db(fields=["state"])
         if vault.state == VaultState.ACTIVE:
             return
-        time.sleep(POLL_SECONDS)
+        time.sleep(min(POLL_SECONDS, max(deadline - time.monotonic(), 0)))
     raise CommandError(f"The vault hasn't published its key after {seconds:g} seconds: is the vault's worker running?")
