@@ -62,7 +62,10 @@ is its first withdrawal at or after its latest reinstatement.
 
 In Django admin, for superusers. Each calls `identity/services.py`, which checks the change, refuses it with
 `IdentityChangeRefused` and a code, or logs it as `identity_admin_action` with a reason code once it commits. Admin
-also writes the change to its history. A free-text note stays in PersonalID and is never logged.
+also writes the change to its history. A free-text note stays in PersonalID and is never logged. A function that
+asks for confirmation, used with the changelist's "select all", is bound to the rows its confirmation showed: if they
+have changed by Confirm, such as an enrolment that has started matching the search, nothing is done and the
+confirmation is shown again.
 
 | Where | Function | What it does |
 |---|---|---|

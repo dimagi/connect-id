@@ -11,6 +11,7 @@ in `IdentitySlug`, never parsed out of the ID, since PersonalID keeps composite 
 `IdentitySlug` row shows no slug.
 """
 
+import hashlib
 import json
 from contextlib import contextmanager
 
@@ -75,12 +76,19 @@ class ReadOnlyAdmin(admin.ModelAdmin):
         The page posts back the selection as the changelist posted it: the rows ticked, and with "select all", the
         changelist's `select_across`, from which Django rebuilds the filtered queryset. It never posts every row's ID,
         which past `DATA_UPLOAD_MAX_NUMBER_FIELDS` Django would refuse.
+
+        Since "select all" is rebuilt from the changelist's filters on every POST, its confirmation is bound to the
+        rows it showed: the page carries their fingerprint, and if the rows have changed by Confirm, nothing is applied
+        and the confirmation is shown again for the current rows. An explicit selection is the rows ticked, so it
+        can't change.
         """
         # The changelist's POST picks the action. This page's form adds "apply", and its confirmation "confirm".
         form = form_class(request.POST if "apply" in request.POST else None, **(form_kwargs or {}))
+        select_across = request.POST.get("select_across") == "1"
+        selection = _fingerprint(queryset) if select_across else None
         confirming = None
         if form.is_bound and form.is_valid():
-            if confirmation is None or "confirm" in request.POST:
+            if confirmation is None or self._confirmed(request, selection):
                 apply(form.cleaned_data)
                 return None
             confirming = confirmation(form.cleaned_data)
@@ -90,7 +98,8 @@ class ReadOnlyAdmin(admin.ModelAdmin):
             "opts": self.model._meta,
             "count": queryset.count(),
             "selected": request.POST.getlist(helpers.ACTION_CHECKBOX_NAME),
-            "select_across": request.POST.get("select_across") == "1",
+            "select_across": select_across,
+            "selection": selection,
             "form": form,
             "confirmation": confirming,
             "action": request.POST["action"],
@@ -98,6 +107,20 @@ class ReadOnlyAdmin(admin.ModelAdmin):
             "changelist_url": reverse(f"admin:identity_{self.model._meta.model_name}_changelist"),
         }
         return TemplateResponse(request, "admin/identity/action_page.html", context)
+
+    def _confirmed(self, request, selection):
+        """Whether the admin confirmed these rows: Confirm was pressed, and under "select all", the rows are those its
+        page showed. If they have changed, says so, and the confirmation is shown again."""
+        if "confirm" not in request.POST:
+            return False
+        if selection is None or request.POST.get("selection") == selection:
+            return True
+        self.message_user(
+            request,
+            "The selection changed since it was reviewed, so nothing was done. Review it again.",
+            messages.WARNING,
+        )
+        return False
 
     def only_one(self, request, queryset):
         """The one selected row, or None after telling the admin to select one."""
@@ -530,3 +553,10 @@ class WithdrawalEventAdmin(VaultKeySlugColumn, ReadOnlyAdmin):
     list_filter = ("kind", "source", "tenant", "vault", "application")
     list_select_related = ("application",)
     search_fields = ("vault_key__exact",)
+
+
+def _fingerprint(queryset):
+    """A SHA-256 of the sorted primary keys of the rows `queryset` holds, so a confirmation can tell whether they
+    have changed."""
+    pks = ",".join(str(pk) for pk in queryset.order_by("pk").values_list("pk", flat=True))
+    return hashlib.sha256(pks.encode()).hexdigest()

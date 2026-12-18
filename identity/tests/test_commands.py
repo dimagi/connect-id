@@ -158,6 +158,15 @@ class TestRotateTransportKey:
         assert sends == []
         assert "identity_admin_action" not in caplog.text
 
+    @pytest.mark.parametrize("abbreviated", [["--not", "lost laptop"], ["--not=lost laptop"]])
+    def test_a_note_is_accepted_only_in_full(self, admin_user, abbreviated):
+        key = TransportKeyFactory()
+
+        with pytest.raises(CommandError, match="unrecognized arguments"):
+            run("rotate_transport_key", key.kid, f"--admin={admin_user.username}", "--reason=compromise", *abbreviated)
+
+        assert not VaultCommand.objects.exists()
+
     def test_a_retired_key_stays_retired_once(self, admin_user):
         key = TransportKeyFactory()
         run("rotate_transport_key", key.kid, f"--admin={admin_user.username}", "--reason=compromise")

@@ -1,5 +1,6 @@
 """What the identity management commands share: the PersonalID superuser running one, who issues its commands to
-the vault and is named in the admin history and the security log.
+the vault and is named in the admin history and the security log; and, for a command that takes a note, options
+accepted only in full.
 """
 
 from django.contrib.admin.models import LogEntry
@@ -25,3 +26,11 @@ def get_admin(username):
 def log_entry(admin, obj, action_flag, message):
     """Write the admin history entry an admin action would."""
     LogEntry.objects.log_actions(admin.pk, [obj], action_flag, message)
+
+
+class FullOptionNames:
+    """A management command whose options are accepted only in full, not as argparse's abbreviations. A command that
+    takes a note uses it, so `--note` has one spelling, which Sentry's scrubbing (`identity.sentry`) recognises."""
+
+    def create_parser(self, prog_name, subcommand, **kwargs):
+        return super().create_parser(prog_name, subcommand, allow_abbrev=False, **kwargs)

@@ -162,11 +162,15 @@ def test_a_failing_rotation_never_sends_its_note(sentry_events, monkeypatch):
     assert note not in json.dumps(event)
 
 
-@pytest.mark.parametrize(
-    "note",
-    [["--note", "lost laptop"], ["--note=lost laptop"], ["--not", "lost laptop"]],
-    ids=["--note x", "--note=x", "--not x"],
-)
+# --note and every prefix of it down to --n, alone or with =: argparse could accept any that is unambiguous.
+NOTE_PREFIXES = ("--n", "--no", "--not", "--note")
+NOTE_FORMS = {
+    **{f"{prefix} x": [prefix, "lost laptop"] for prefix in NOTE_PREFIXES},
+    **{f"{prefix}=x": [f"{prefix}=lost laptop"] for prefix in NOTE_PREFIXES},
+}
+
+
+@pytest.mark.parametrize("note", NOTE_FORMS.values(), ids=NOTE_FORMS.keys())
 def test_any_event_whose_command_line_has_a_note_loses_it(note):
     """An error can come before identity code runs, as in Django's startup, so not only identity events."""
     argv = ["manage.py", "rotate_transport_key", "vlt_x:t1", "--admin=ops", *note]
@@ -175,9 +179,11 @@ def test_any_event_whose_command_line_has_a_note_loses_it(note):
     assert before_send(event, {})["extra"] == {"other": 1}
 
 
-def test_another_events_command_line_is_kept():
-    argv = ["manage.py", "migrate", "--noinput"]
-
+@pytest.mark.parametrize(
+    "argv", [["manage.py", "migrate", "--noinput"], ["manage.py", "rotate_transport_key", "vlt_x:t1", "--no-color"]]
+)
+def test_another_events_command_line_is_kept(argv):
+    """--no-color, which Django gives every command, isn't a prefix of --note."""
     assert before_send({"message": "migrate failed", "extra": {"sys.argv": argv}}, {})["extra"] == {"sys.argv": argv}
 
 

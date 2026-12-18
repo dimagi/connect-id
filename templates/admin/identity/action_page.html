@@ -23,6 +23,8 @@
       </fieldset>
       {% for field in form %}{{ field.as_hidden }}{% endfor %}
       <input type="hidden" name="apply" value="1">
+      {# Under "select all", the rows this confirmation showed: Confirm applies only to them (ReadOnlyAdmin._confirmed). #}
+      {% if selection %}<input type="hidden" name="selection" value="{{ selection }}">{% endif %}
     {% else %}
       <fieldset class="module aligned">
         {{ form.non_field_errors }}
