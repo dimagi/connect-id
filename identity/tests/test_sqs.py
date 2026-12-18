@@ -11,19 +11,6 @@ from identity import sqs
 from identity.apps import check_vault_environment
 
 
-@pytest.fixture
-def offline_credentials(monkeypatch):
-    """For a client made outside moto: dummy credentials, no profile, and no lookup on EC2's metadata service, so
-    making it never reaches for real AWS credentials."""
-    monkeypatch.delenv("AWS_PROFILE", raising=False)
-    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
-        monkeypatch.setenv(name, "testing")
-    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
-    sqs._cached_client.cache_clear()
-    yield
-    sqs._cached_client.cache_clear()
-
-
 def test_a_local_endpoint_needs_debug():
     env = {
         **os.environ,

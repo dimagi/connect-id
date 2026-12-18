@@ -310,6 +310,7 @@ class TestOtherActions:
         assert model_admin.get_actions(request) == {}
 
 
+@pytest.mark.usefixtures("offline_credentials")  # the view makes an SQS client for its URL
 class TestDrainOutboxDeadLetterQueue:
     url = reverse("admin:identity_drain_outbox_dlq")
 
