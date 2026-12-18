@@ -331,10 +331,13 @@ def _takes_uploads(application):
 
 
 def _check_declared_length(declared_length):
-    """The declared Content-Length, before the body is read (as messaging.rich_messages does)."""
+    """The declared Content-Length, before the body is read. A missing one counts as 0. One that isn't a whole
+    number of bytes is refused outright, rather than left to how the server would read it."""
     try:
         declared = int(declared_length or 0)
     except ValueError:
-        declared = 0
+        raise Refusal(Code.ENVELOPE_MALFORMED) from None
+    if declared < 0:
+        raise Refusal(Code.ENVELOPE_MALFORMED)
     if declared > MAX_REQUEST_BYTES:
         raise Refusal(SubmissionCode.REQUEST_TOO_LARGE)

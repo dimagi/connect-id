@@ -273,6 +273,18 @@ class TestRefusals:
 
         assert reads == []
 
+    @pytest.mark.parametrize("declared", ["many", "-1", "1.5"])
+    def test_a_declared_length_that_isnt_a_whole_number_is_refused_before_the_body_is_read(
+        self, member, monkeypatch, declared
+    ):
+        reads = []
+        read = HttpRequest.read
+        monkeypatch.setattr(HttpRequest, "read", lambda request, *args: reads.append(args) or read(request, *args))
+
+        refused_with(submit(member, upload(member)[0], CONTENT_LENGTH=declared), Code.ENVELOPE_MALFORMED)
+
+        assert reads == []
+
     def test_metadata_is_refused_on_a_delete(self, member):
         body, _ = upload(member, "delete")
 

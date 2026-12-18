@@ -38,7 +38,7 @@ the metadata document's exact bytes as base64url. Its checks run in this order, 
 
 | Check | Refused with |
 |---|---|
-| The declared `Content-Length`, at most 2 MiB, before the body is read | `REQUEST_TOO_LARGE` (413) |
+| The declared `Content-Length`, at most 2 MiB, before the body is read. One that isn't a whole number of bytes is refused too | `REQUEST_TOO_LARGE` (413); `ENVELOPE_MALFORMED` (400) |
 | The body: a JSON object with an `envelope` string and an optional `metadata` string, nothing else | `ENVELOPE_MALFORMED` (400) |
 | The envelope: at most 192 KiB; the compact form; the header's parameters, `ver`, `type` and `attachments` (`identity_protocols.envelope.parse_header`) | `ENVELOPE_TOO_LARGE` (413); `ENVELOPE_MALFORMED`, `UNSUPPORTED_VERSION`, `UNSUPPORTED_TYPE`, `ATTACHMENTS_NOT_SUPPORTED` (400) |
 | A replay: the same action ID, user and envelope digest as a ledger row | Not refused: answered as of its first receipt |
