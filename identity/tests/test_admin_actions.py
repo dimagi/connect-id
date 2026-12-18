@@ -148,7 +148,7 @@ class TestDeleteByVaultKey:
             "consent_withdrawn",
         )
 
-    def test_a_key_failing_the_id_loop_is_shown_its_step(self, su_client):
+    def test_a_key_the_application_cant_use_is_refused_with_its_code(self, su_client):
         application = ApplicationFactory()
 
         response = run_action(
