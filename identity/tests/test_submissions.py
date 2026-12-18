@@ -242,6 +242,7 @@ STEPS = {
     "metadata: over 16 KiB": (upload, {"document": {"pad": "x" * 17000}}, {}, Code.META_TOO_LARGE),
     "metadata: none": (upload, {}, {"metadata": None}, Code.META_MISSING),
     "metadata: not base64url": (upload, {}, {"metadata": "not base64url!"}, Code.META_INVALID),
+    "metadata: not ASCII": (upload, {}, {"metadata": b64url_encode('{"ver":"é"}'.encode())}, Code.META_INVALID),
     "metadata: base64url of no whole byte": (upload, {}, {"metadata": "AAAAA"}, Code.META_INVALID),
     "metadata: base64url that isn't canonical": (upload, {}, {"metadata": "QR"}, Code.META_INVALID),
     "metadata: another digest": (forged_upload, {"header": {"meta_sha256": "0" * 64}}, {}, Code.META_MISMATCH),

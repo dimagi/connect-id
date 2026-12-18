@@ -205,6 +205,7 @@ class Submission:
             )
         except ProtocolError as error:
             raise Refusal(error.code) from None
+        # check_metadata accepts only printable ASCII, so the decode can't fail.
         return None if document is None else Metadata(document["ver"], data.decode("ascii"))
 
     def _record(self, member, ids, metadata):
