@@ -30,6 +30,7 @@ from identity.models import (
     ApplicationStatus,
     IdentityAction,
     Tenant,
+    TransportKey,
     Vault,
     VaultCommand,
     VaultState,
@@ -327,7 +328,8 @@ def _on_a_new_vault(request, *, client, actor):
 
 
 def _on_a_shared_vault(request, *, client, actor):
-    vault = request.vault
+    # Locked, so a removal committed meanwhile is seen, and none commits until this does.
+    vault = Vault.objects.select_for_update().get(pk=request.vault.pk)
     if vault.tenant_id != request.tenant.pk or vault.state != VaultState.ACTIVE:
         raise IdentityChangeRefused("VAULT_UNAVAILABLE")
     application = Application.objects.create(
@@ -360,6 +362,8 @@ def rotate_transport_key(key, change):
     The vault refuses envelopes under the retired key received from `retired_at`, on PersonalID's clock."""
     check_reason_code(change.reason)
     check_note(change.note)
+    # Locked and read afresh, so two rotations of one key can't both pass the check.
+    key = TransportKey.objects.select_for_update(of=("self",)).select_related("vault").get(pk=key.pk)
     if key.retired_at is not None:
         raise IdentityChangeRefused("KEY_RETIRED")
     key.retired_at = timezone.now()

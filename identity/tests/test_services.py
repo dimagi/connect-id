@@ -18,6 +18,8 @@ from identity.models import (
     ApplicationStatus,
     CommandState,
     Tenant,
+    TransportKey,
+    Vault,
     VaultCommand,
     VaultState,
 )
@@ -248,6 +250,17 @@ class TestProvisioning:
 
         assert not Application.objects.exists()
 
+    def test_a_vault_removed_meanwhile_is_unavailable(self, admin_user):
+        vault = VaultFactory(state=VaultState.ACTIVE)
+        Vault.objects.filter(pk=vault.pk).update(state=VaultState.REMOVED)  # after the caller loaded `vault`
+
+        with pytest.raises(services.IdentityChangeRefused, match="VAULT_UNAVAILABLE"):
+            services.provision_application(
+                services.ApplicationRequest(vault.tenant, "connect:opportunity:5", "Opp", vault), actor=admin_user
+            )
+
+        assert not Application.objects.exists() and not VaultCommand.objects.exists()
+
     def test_a_replay_returns_the_same_application(self, admin_user):
         tenant = TenantFactory()
         request = services.ApplicationRequest(tenant, "connect:opportunity:3", "n")
@@ -284,6 +297,19 @@ class TestRotateTransportKey:
         assert "laptop stolen" not in security_log.text
         with pytest.raises(services.IdentityChangeRefused, match="KEY_RETIRED"):
             services.rotate_transport_key(key, services.AdminChange(admin_user, "compromise"))
+
+    def test_a_key_rotated_meanwhile_is_retired_and_keeps_its_first_rotation(self, admin_user):
+        stale = TransportKeyFactory()
+        first = services.rotate_transport_key(
+            TransportKey.objects.get(pk=stale.pk), services.AdminChange(admin_user, "compromise")
+        )
+        retired_at = TransportKey.objects.get(pk=stale.pk).retired_at
+
+        with pytest.raises(services.IdentityChangeRefused, match="KEY_RETIRED"):
+            services.rotate_transport_key(stale, services.AdminChange(admin_user, "compromise"))
+
+        assert TransportKey.objects.get(pk=stale.pk).retired_at == retired_at
+        assert list(VaultCommand.objects.all()) == [first]
 
     @pytest.mark.parametrize(
         "change, code",
