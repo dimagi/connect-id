@@ -2,6 +2,8 @@ import logging
 from datetime import timedelta
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from identity_protocols.schemas import is_valid
@@ -10,7 +12,7 @@ from waffle.testutils import override_switch
 
 from flags.const import IDENTITY_SERVICES
 from identity.apps import check_capture_app
-from identity.factories import ApplicationResourceFactory
+from identity.factories import ApplicationMemberFactory, ApplicationResourceFactory
 from identity.models import ApplicationStatus, TransportKey, VaultState
 from identity.tests.conftest import basic, bearer, member_of
 from identity.throttles import IdentityConfigThrottle
@@ -115,6 +117,18 @@ def test_a_retired_key_awaiting_its_replacement_gives_no_encryption():
     [config] = configs(member.user)
 
     assert config["encryption"] is None
+
+
+def test_more_applications_take_no_more_queries(django_assert_num_queries):
+    member = member_of()
+    configs(member.user)  # warms what the first request caches, such as the switch
+    with CaptureQueriesContext(connection) as one:
+        configs(member.user)
+    for _ in range(2):
+        ApplicationMemberFactory(application=member_of().application, user=member.user)
+
+    with django_assert_num_queries(len(one.captured_queries)):
+        assert len(configs(member.user)) == 3
 
 
 def test_only_the_callers_memberships_are_listed():

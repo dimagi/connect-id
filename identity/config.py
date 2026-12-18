@@ -6,6 +6,7 @@ config is served without one, and no phone starts a capture. Nothing in it says 
 """
 
 from django.conf import settings
+from django.db.models import Prefetch
 
 from identity import members
 from identity.models import ApplicationMember, ApplicationStatus, TransportKey, VaultState
@@ -23,7 +24,15 @@ def configs_for(user, now):
         ApplicationMember.objects.filter(members.usable_filter(now), user=user)
         .exclude(application__status=ApplicationStatus.PROVISIONING)
         .select_related("application__vault")
-        .prefetch_related("application__resources")
+        .prefetch_related(
+            "application__resources",
+            # A vault has at most one unretired key, fetched with the rest rather than once per config.
+            Prefetch(
+                "application__vault__transportkeys",
+                queryset=TransportKey.objects.filter(retired_at=None),
+                to_attr="unretired_keys",
+            ),
+        )
         .order_by("pk")
     )
     return [_config(member, capture_app) for member in memberships]
@@ -50,9 +59,9 @@ def _config(member, capture_app):
 def _encryption(vault):
     """The vault's unretired transport key; None while a retired key awaits its replacement, so callouts are
     unavailable. `signature` is served as the vault published it."""
-    key = TransportKey.objects.filter(vault=vault, retired_at=None).first()
-    if key is None:
+    if not vault.unretired_keys:
         return None
+    [key] = vault.unretired_keys
     return {"kid": key.kid, "alg": ENVELOPE_ALG, "public_key": key.public_key, "signature": key.signature}
 
 
