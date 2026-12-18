@@ -3,7 +3,7 @@ name = "connectid"
 version = "0.0.1"
 requires-python = "==3.11.*"
 dependencies = [
-    "boto3==1.44.9",
+    "boto3==1.45.0",
     "celery==5.7.0",
     "django>=5.2.20,<5.3",
     "django-allow-cidr==0.8.0",
@@ -13,27 +13,27 @@ dependencies = [
     "django-constance==4.5.0",
     "django-environ==0.14.0",
     "django-health-check==4.8.0",
-    "django-oauth-toolkit==3.4.1",
-    "django-otp==1.7.5",
+    "django-oauth-toolkit==3.4.2",
+    "django-otp==1.8.1",
     "django-phonenumber-field==8.5.0",
     "django-storages[s3]==1.14.6",
     "django-waffle==5.0.0",
     "djangorestframework==3.18.3",
     "fcm-django==3.2.1",
     "geopy==2.5.0",
-    "google-api-python-client==2.202.0",
-    "google-auth==2.63.0",
-    "google-cloud-bigquery>=3.47.0",
+    "google-api-python-client==2.204.1",
+    "google-auth==2.63.6",
+    "google-cloud-bigquery>=3.47.2",
     "gunicorn==27.0.1",
     # v0.2.0, by the archive of its commit, not a git URL, so uv.lock records its sha256: pip installs with hashes, as
     # the Security Audit workflow's pip-audit does, and can't hash a git checkout. identity-protocols-vectors, in the
     # dev group, pins the same commit: bump both together.
     "identity-protocols @ https://github.com/dimagi/identity-protocols/archive/4e7ec7f11e852d1804030e006f2d334fc30a0e83.tar.gz",
-    "phonenumberslite==9.0.44",
+    "phonenumberslite==9.0.45",
     "psycopg2==2.9.13",
-    "redis==8.1.0",
-    "sentry-sdk==3.0.0",
-    "twilio==9.13.0",
+    "redis==8.2.1",
+    "sentry-sdk==3.1.0",
+    "twilio==9.14.1",
     "whitenoise==6.12.0",
     "zxcvbn==4.5.0",
 ]
@@ -48,7 +48,7 @@ dev = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "pytest-django==4.14.0",
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
 ]
 
 [tool.uv]
