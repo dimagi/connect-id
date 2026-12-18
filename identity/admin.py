@@ -69,6 +69,10 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
         Shows the form for the selected rows. Once it is valid, shows `confirmation(cleaned_data)`, a list of
         (label, value) pairs, if given; then calls `apply(cleaned_data)` and returns to the list.
+
+        The page posts back the selection as the changelist posted it: the rows ticked, and with "select all", the
+        changelist's `select_across`, from which Django rebuilds the filtered queryset. It never posts every row's ID,
+        which past `DATA_UPLOAD_MAX_NUMBER_FIELDS` Django would refuse.
         """
         # The changelist's POST picks the action. This page's form adds "apply", and its confirmation "confirm".
         form = form_class(request.POST if "apply" in request.POST else None, **(form_kwargs or {}))
@@ -82,7 +86,9 @@ class ReadOnlyAdmin(admin.ModelAdmin):
             **self.admin_site.each_context(request),
             "title": title,
             "opts": self.model._meta,
-            "queryset": queryset,
+            "count": queryset.count(),
+            "selected": request.POST.getlist(helpers.ACTION_CHECKBOX_NAME),
+            "select_across": request.POST.get("select_across") == "1",
             "form": form,
             "confirmation": confirming,
             "action": request.POST["action"],

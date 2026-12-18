@@ -1,5 +1,6 @@
 import json
 import logging
+from html.parser import HTMLParser
 from unittest import mock
 
 import pytest
@@ -50,6 +51,27 @@ def run_action(su_client, action, rows, **data):
         {"action": action, "_selected_action": [row.pk for row in rows], **data},
         follow=False,
     )
+
+
+class _HiddenInputs(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.fields = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "input" and attrs.get("type") == "hidden":
+            self.fields.append((attrs["name"], attrs.get("value", "")))
+
+
+def posted_back(response, **more):
+    """What a browser posts from an action page: its hidden inputs, then `more`."""
+    parser = _HiddenInputs()
+    parser.feed(response.content.decode())
+    data = {}
+    for name, value in [*parser.fields, *more.items()]:
+        data.setdefault(name, []).append(value)
+    return data
 
 
 def page_messages(response):
@@ -185,6 +207,34 @@ class TestDeleteUnderAConsentReference:
         assert not VaultCommand.objects.exists()
         assert not LogEntry.objects.exists()
         assert sends == []
+
+    def test_select_all_carries_the_filter_not_every_row(self, su_client, settings):
+        """With the changelist's "select all", the page posts back `select_across`, not each row's ID: past
+        DATA_UPLOAD_MAX_NUMBER_FIELDS, Django refuses the POST."""
+        settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 20
+        application = ApplicationFactory()
+        rows = [IdentityActionFactory(application=application, consent_ref="palm-consent-v2") for _ in range(25)]
+        IdentityActionFactory(application=application, consent_ref="another-consent")
+        url = f"{changelist(IdentityAction)}?q=palm-consent-v2"
+
+        # As the changelist posts "select all": the page's ticked rows, here one, and select_across.
+        page = su_client.post(
+            url,
+            {
+                "action": "delete_enrolled_vault_keys",
+                "index": "0",
+                "select_across": "1",
+                "_selected_action": rows[0].pk,
+            },
+        )
+        assert "For: 25 " in page.content.decode()
+        confirm = su_client.post(url, posted_back(page, apply="1", reason="consent_withdrawn", note=""))
+        assert ("Vault entries", 25) in confirm.context["confirmation"]
+        su_client.post(url, posted_back(confirm, confirm="Confirm"))
+
+        assert sorted(VaultCommand.objects.values_list("args__vault_key", flat=True)) == sorted(
+            row.vault_key for row in rows
+        )
 
     def test_rows_with_no_enrolment_send_nothing(self, su_client):
         verify = IdentityActionFactory(type=ActionType.VERIFY)

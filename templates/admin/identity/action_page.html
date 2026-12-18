@@ -12,7 +12,7 @@
 
 {% block content %}
 <div id="content-main">
-  <p>For: {% for obj in queryset %}{{ obj }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+  <p>For: {{ count }} {% if count == 1 %}{{ opts.verbose_name }}{% else %}{{ opts.verbose_name_plural }}{% endif %}</p>
   <form method="post">{% csrf_token %}
     {% if confirmation %}
       <fieldset class="module aligned">
@@ -36,7 +36,9 @@
         {% endfor %}
       </fieldset>
     {% endif %}
-    {% for obj in queryset %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ obj.pk }}">{% endfor %}
+    {# The selection as the changelist posted it: with "select all", Django rebuilds the queryset from select_across. #}
+    {% for pk in selected %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ pk }}">{% endfor %}
+    {% if select_across %}<input type="hidden" name="select_across" value="1">{% endif %}
     <input type="hidden" name="action" value="{{ action }}">
     <div class="submit-row">
       {% if confirmation %}
