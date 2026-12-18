@@ -4,8 +4,9 @@ The body is one JSON object: the envelope, and for an enrol or verify the metada
 base64url. `Submission.run` checks it in order, after the view's switch, authentication and throttle, and the first
 check that fails answers with its code (`identity.refusals`).
 
-- A refusal writes a `SubmissionRejection`, with no payload; a collision's also flags the earlier action, in the same
-  transaction.
+- A refusal writes a `SubmissionRejection`, with no payload. A flagged one is forwarded to the vault as a flag
+  notice, and a collision's earlier action flagged, in the same transaction, and it logs
+  `identity_submission_flagged`.
 - An accepted action's ledger row, slugs and metadata are written in one transaction; then its envelope goes to the
   vault's inbox within the request. The envelope is never stored.
 - A replay is answered as of its first receipt.
@@ -18,6 +19,7 @@ import logging
 from http import HTTPStatus
 from typing import NamedTuple
 
+import sentry_sdk
 from django.core.exceptions import RequestDataTooBig
 from django.db import transaction
 from django.db.models import Q
@@ -27,7 +29,7 @@ from identity_protocols.errors import Code, ProtocolError
 from identity_protocols.metadata import check_metadata
 from identity_protocols.resources import limits
 
-from identity import inbox, loop, members
+from identity import inbox, loop, members, services
 from identity.models import (
     ActionMetadata,
     ActionState,
@@ -41,6 +43,7 @@ from identity.models import (
 )
 from identity.refusals import HTTP_STATUS, Refusal, SubmissionCode
 from identity.timestamps import format_timestamp, parse_timestamp
+from utils.security_log import IDENTITY_SUBMISSION_FLAGGED, log_security_event
 
 logger = logging.getLogger(__name__)
 
@@ -255,11 +258,12 @@ class Submission:
         return SubmissionResponse(HTTPStatus.ACCEPTED, body, {})
 
     def _refuse(self, refusal):
-        """A refusal: a SubmissionRejection, with no payload. A collision's earlier action is flagged
-        in the same transaction."""
+        """A refusal: a SubmissionRejection, with no payload. A flagged one's notice to the vault, and a
+        collision's flag on the earlier action, are written in the same transaction, so the notice is sent once it
+        commits."""
         with transaction.atomic():
             earlier = loop.flag_collision(refusal.earlier) if refusal.earlier is not None else None
-            SubmissionRejection.objects.create(
+            rejection = SubmissionRejection.objects.create(
                 user=self.user,
                 application=self.application,
                 claimed_action_id=self._claimed("action_id"),
@@ -271,6 +275,17 @@ class Submission:
                 related_action_full_id=earlier.action_id if earlier else None,
                 envelope_sha256=self.envelope_sha256,
                 received_at=self.received_at,
+            )
+            if rejection.flagged:
+                _queue_flag_notice(rejection)
+        if rejection.flagged:
+            log_security_event(
+                IDENTITY_SUBMISSION_FLAGGED,
+                logging.WARNING,
+                user_id=self.user.pk,
+                reason=rejection.code,
+                application_id=self.application_id,
+                action_id=rejection.claimed_action_id,
             )
         self._log(refusal.code)
         return SubmissionResponse(refusal.http_status, {"error_code": refusal.code}, {})
@@ -292,6 +307,15 @@ class Submission:
             self.envelope_sha256,
             len(self.envelope) if self.envelope is not None else None,
         )
+
+
+def _queue_flag_notice(rejection):
+    try:
+        services.queue_flag_notice(rejection)
+    except services.IdentityChangeRefused as error:
+        # The vault would refuse the notice; the rejection is kept, flagged, for admin and later reconciliation.
+        logger.error("identity flag notice not queued: rejection=%s code=%s", rejection.pk, error.code)
+        sentry_sdk.capture_exception(error)
 
 
 def _is_submission_body(body):

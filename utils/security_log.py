@@ -35,6 +35,7 @@ PASSWORD_CHANGED = "password_changed"
 # Identity Services
 IDENTITY_ADMIN_ACTION = "identity_admin_action"
 IDENTITY_OUTBOX_UNAPPLIED = "identity_outbox_unapplied"
+IDENTITY_SUBMISSION_FLAGGED = "identity_submission_flagged"
 
 UNSAFE_VALUE = "?"
 _SAFE_VALUE = re.compile(r"[A-Za-z0-9_.:@+\-]{1,64}")

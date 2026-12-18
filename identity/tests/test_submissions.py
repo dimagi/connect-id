@@ -5,6 +5,7 @@ seal is forged: PersonalID never opens an envelope, so only its header matters h
 import json
 import logging
 import os
+import uuid
 from datetime import timedelta
 from unittest import mock
 
@@ -22,7 +23,7 @@ from identity_protocols.errors import Code, ProtocolError
 from identity_protocols.resources import limits
 from rest_framework.test import APIClient
 
-from identity import inbox, loop, sqs, submissions
+from identity import inbox, loop, services, sqs, submissions
 from identity.factories import ApplicationMemberFactory
 from identity.models import (
     ActionMetadata,
@@ -35,7 +36,7 @@ from identity.models import (
     VaultState,
 )
 from identity.refusals import FLAGGED, HTTP_STATUS, Refusal, SubmissionCode
-from identity.tests.conftest import basic, bearer, member_of, phone_config
+from identity.tests.conftest import basic, bearer, member_of, phone_config, sent_on_commit
 from identity.throttles import IdentityActionsThrottle
 from identity.timestamps import format_timestamp, parse_timestamp
 from scripts.identity_phone import Action, build_upload
@@ -76,9 +77,11 @@ def forged_envelope(header):
 
 
 def submit(member, body, **extra):
-    """POST the body as `member`, with PersonalID's Basic password: a dict as JSON, or a string as it is."""
+    """POST the body as `member`, with PersonalID's Basic password: a dict as JSON, or a string as it is. What it
+    queues on commit runs as it ends."""
     data = body if isinstance(body, str) else json.dumps(body)
-    return basic(member.user).post(URL, data, content_type="application/json", **extra)
+    with sent_on_commit():
+        return basic(member.user).post(URL, data, content_type="application/json", **extra)
 
 
 def refused_with(response, code):
@@ -345,13 +348,55 @@ class TestRefusals:
             Refusal("KEY_UNKOWN")
 
 
+class TestFlagged:
+    def test_another_members_uaid_is_refused_and_flagged_to_the_vault(self, member, vault_queues, caplog):
+        other = ApplicationMemberFactory(application=member.application)
+        body, header = forged_upload(member, header={"action_id": f"uk-1-{other.uaid}-{uuid.uuid4()}"})
+
+        with caplog.at_level(logging.WARNING, logger="connectid.security"):
+            rejection = refused_with(submit(member, body), Code.ID_NOT_OWNED)
+
+        [notice] = vault_queues.sent()
+        assert (notice["type"], notice["code"], notice["action_id"]) == ("flag", "ID_NOT_OWNED", header["action_id"])
+        rejection.refresh_from_db()
+        assert (str(rejection.flag_id), rejection.flag_sent_at is not None) == (notice["flag_id"], True)
+        assert "event=identity_submission_flagged" in caplog.text and "reason=ID_NOT_OWNED" in caplog.text
+
+    def test_metadata_of_another_digest_is_flagged_to_the_vault(self, member, vault_queues):
+        body, _ = forged_upload(member, header={"meta_sha256": "0" * 64})
+
+        refused_with(submit(member, body), Code.META_MISMATCH)
+
+        assert [notice["code"] for notice in vault_queues.sent()] == ["META_MISMATCH"]
+
+    def test_a_notice_the_vault_would_refuse_leaves_the_refusal_flagged(self, member, vault_queues, caplog):
+        body, _ = forged_upload(member, header={"meta_sha256": "0" * 64})
+        refused = services.IdentityChangeRefused("MESSAGE_INVALID")
+
+        with (
+            mock.patch.object(services, "queue_flag_notice", side_effect=refused),
+            caplog.at_level(logging.ERROR, logger="identity.submissions"),
+        ):
+            rejection = refused_with(submit(member, body), Code.META_MISMATCH)
+
+        assert (rejection.flagged, rejection.flag_id) == (True, None)
+        assert f"identity flag notice not queued: rejection={rejection.pk} code=MESSAGE_INVALID" in caplog.text
+        assert vault_queues.sent() == []
+
+    def test_an_unflagged_refusal_sends_no_notice(self, member, vault_queues):
+        refused_with(submit(member, forged_upload(member, header={"kid": UNKNOWN_KID})[0]), SubmissionCode.KEY_UNKNOWN)
+
+        assert vault_queues.sent() == []
+
+
 class TestCollisions:
     def test_a_collision_flags_both_in_the_one_refusal(self, member, vault_queues):
         first, earlier_header = upload(member)
         submit(member, first)
+        vault_queues.sent()
         other = ApplicationMemberFactory(application=member.application)
-        uuid = earlier_header["action_id"][-36:]
-        body, _ = forged_upload(other, header={"action_id": f"uk-1-{other.uaid}-{uuid}"})
+        same_uuid = earlier_header["action_id"][-36:]
+        body, _ = forged_upload(other, header={"action_id": f"uk-1-{other.uaid}-{same_uuid}"})
 
         response = submit(other, body)
 
@@ -364,18 +409,37 @@ class TestCollisions:
             earlier,
             earlier.action_id,
         )
+        [notice] = vault_queues.sent()
+        assert (notice["code"], notice["related_action_id"]) == ("ID_COLLISION", earlier.action_id)
+
+    def test_a_refusal_is_written_whole_or_not_at_all(self, member, vault_queues):
+        first, earlier_header = upload(member)
+        submit(member, first)
+        other = ApplicationMemberFactory(application=member.application)
+        same_uuid = earlier_header["action_id"][-36:]
+        body, _ = forged_upload(other, header={"action_id": f"uk-1-{other.uaid}-{same_uuid}"})
+
+        with (
+            mock.patch.object(services, "queue_flag_notice", side_effect=RuntimeError("a bug")),
+            pytest.raises(RuntimeError),
+        ):
+            submit(other, body)
+
+        assert IdentityAction.objects.get().flags == []
+        assert not SubmissionRejection.objects.exists()
 
     def test_an_identical_upload_recorded_meanwhile_is_a_replay_not_a_collision(self, member, vault_queues):
         """Two identical uploads in flight together: the second's replay check ran before the first was recorded."""
         body, header = upload(member)
         submit(member, body)
+        vault_queues.sent()
 
         with mock.patch.object(loop, "find_replay", return_value=None):
             response = submit(member, body)
 
         assert (response.status_code, response.json()["code"]) == (200, "DUPLICATE")
         assert IdentityAction.objects.get().flags == []
-        assert not SubmissionRejection.objects.exists()
+        assert not SubmissionRejection.objects.exists() and vault_queues.sent() == []
 
 
 class TestReplaysAndRetries:

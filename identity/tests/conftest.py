@@ -8,6 +8,7 @@ import boto3
 import identity_protocols_vectors as vectors
 import pytest
 import sentry_sdk
+from django.test import TestCase
 from django.utils import timezone
 from moto import mock_aws
 from oauth2_provider.contrib.rest_framework import OAuth2Authentication
@@ -193,3 +194,14 @@ def sentry_events(settings):
     )
     yield events
     sentry_sdk.get_global_scope().set_client(previous)
+
+
+@contextmanager
+def sent_on_commit():
+    """What is queued on commit inside the block runs as it ends, as after a request's commit, with the flag notice
+    task run in place: a test's own transaction never commits."""
+    with (
+        mock.patch.object(tasks.send_flag_notice, "delay", tasks.send_flag_notice),
+        TestCase.captureOnCommitCallbacks(execute=True),
+    ):
+        yield

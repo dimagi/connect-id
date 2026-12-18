@@ -88,10 +88,13 @@ captured before still arrive.
 |---|---|---|
 | `identity config: applications=<n>` | INFO | Each config sync. Nothing else |
 | `identity submission: outcome=<code, accepted or resent> action_id=… type=… application_id=… envelope_sha256=… size=…` | INFO | Each submission. Never the envelope, metadata or a key |
+| `identity_submission_flagged` | WARNING, `connectid.security` | A flagged refusal: `user_id`, `reason` (the code), `application_id` and the claimed `action_id` |
 
 A refused sign-in gets the usual security event; see [security-logging.md](../security-logging.md).
 
 ## Flagged refusals
 
 `ID_NOT_OWNED`, `META_MISMATCH` and `ID_COLLISION` are flagged: the `SubmissionRejection` is kept as flagged, and a
-collision's earlier action is flagged in the same transaction.
+flag notice goes to the vault through its inbox (see [vault-channel.md](vault-channel.md)), written in the same
+transaction as the rejection and, for a collision, the earlier action's flag. A notice the vault would refuse is
+logged and reported to Sentry, and the rejection kept, flagged.
