@@ -33,21 +33,39 @@ NOTE_OPTIONS = ("--note", "--not")
 
 def before_send(event, hint):
     if _has_a_note(_command_line(event)):
-        event["extra"].pop("sys.argv")
-    if not _is_identity_event(event):
-        return event
+        _drop_command_line(event)
+    if _is_identity_event(event):
+        _scrub(event, hint)
+    return event
+
+
+def _scrub(event, hint):
+    """What an identity event loses."""
     for frame in _frames(event):
         frame.pop("vars", None)
-    if isinstance(event.get("request"), dict):
-        event["request"].pop("data", None)
-        event["request"].pop("query_string", None)
-    if isinstance(event.get("extra"), dict):
-        event["extra"].pop("sys.argv", None)
-    constraint = _constraint(hint.get("exc_info"))
+    _drop_request_payload(event)
+    _drop_command_line(event)
+    _name_database_errors(event, _constraint(hint.get("exc_info")))
+
+
+def _drop_request_payload(event):
+    request = event.get("request")
+    if isinstance(request, dict):
+        request.pop("data", None)
+        request.pop("query_string", None)
+
+
+def _drop_command_line(event):
+    extra = event.get("extra")
+    if isinstance(extra, dict):
+        extra.pop("sys.argv", None)
+
+
+def _name_database_errors(event, constraint):
+    """A database error's message becomes its class, and the constraint it broke if there is one."""
     for value in _exception_values(event):
         if value.get("module") in DATABASE_ERROR_MODULES:
             value["value"] = f"{value.get('type')} on constraint {constraint}" if constraint else value.get("type")
-    return event
 
 
 def _command_line(event):
