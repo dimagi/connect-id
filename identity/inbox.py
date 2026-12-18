@@ -1,13 +1,16 @@
-"""What PersonalID sends to the vault's inbox: commands and flag notices. See docs/identity/vault-channel.md.
+"""What PersonalID sends to the vault's inbox: actions, commands and flag notices. See docs/identity/vault-channel.md.
 
-Each is written first, as a pending `VaultCommand` or a flagged `SubmissionRejection`, and its message is checked at
-that point against identity-protocols' inbox schemas, so a message the vault would refuse is never stored. Once the
-transaction commits, a Celery task sends it (`identity.tasks`), and a beat task re-sends whatever is still unsent
-a minute later (`resend_unsent`). A message is marked sent only after SQS has taken it. The vault processes each
-command and flag notice once, by its ID, so sending one twice is harmless.
+An action is sent within its submission's request (`identity.submissions`), by `send_action`, and never stored.
+
+Commands and flag notices are each written first, as a pending `VaultCommand` or a flagged `SubmissionRejection`, and
+the message is checked at that point against identity-protocols' inbox schemas, so a message the vault would refuse
+is never stored. Once the transaction commits, a Celery task sends it (`identity.tasks`), and a beat task re-sends
+whatever is still unsent a minute later (`resend_unsent`). A message is marked sent only after SQS has taken it. The
+vault processes each action, command and flag notice once, by its ID, so sending one twice is harmless.
 
 When SQS fails, a send raises `InboxUnavailable` after logging the error by its class and code: a timeout or a
-throttle as a warning, retried by the next re-send; a missing grant or queue at ERROR, which reaches Sentry.
+throttle as a warning, retried by the next re-send (an action by the phone's replay instead); a missing grant or
+queue at ERROR, which reaches Sentry.
 """
 
 import logging
@@ -20,7 +23,14 @@ from django.utils import timezone
 from identity_protocols import messages
 
 from identity import sqs
-from identity.models import ApplicationMember, CommandState, SubmissionRejection, VaultCommand
+from identity.models import (
+    ActionState,
+    ApplicationMember,
+    CommandState,
+    IdentityAction,
+    SubmissionRejection,
+    VaultCommand,
+)
 from identity.timestamps import format_timestamp
 
 logger = logging.getLogger(__name__)
@@ -34,7 +44,22 @@ UNSENT_FLAG_NOTICE = Q(flagged=True, flag_id__isnull=False, flag_sent_at=None)
 
 
 class InboxUnavailable(Exception):
-    """SQS didn't take a message. It has been logged; the message stays unsent."""
+    """A message wasn't sent: SQS didn't take it, or, for an action, the inbox is unset. It has been logged; the
+    message stays unsent."""
+
+
+def action_message(action, envelope):
+    """The inbox message for an accepted action: its envelope, unchanged, with the submitter's `uaid` and
+    PersonalID's `received_at` from the first receipt. No username or metadata. `action` needn't be saved."""
+    return {
+        "ver": 1,
+        "type": "action",
+        "action_id": action.action_id,
+        "submitter_uaid": action.submitter.uaid,
+        "received_at": format_timestamp(action.received_at),
+        "envelope_sha256": action.envelope_sha256,
+        "envelope": envelope,
+    }
 
 
 def command_message(command):
@@ -80,6 +105,18 @@ def flag_message(rejection, flag_id=None):
 def check(message):
     """Raise identity-protocols' ProtocolError if the vault would refuse the message."""
     messages.check_message("inbox", message)
+
+
+def send_action(action, envelope):
+    """Send an accepted action to the inbox now, and mark its ledger row enqueued. Raises InboxUnavailable if it wasn't
+    sent, the inbox being unset or SQS not taking it; the row then stays received until the phone's replay."""
+    if not _send(action_message(action, envelope), action_id=action.action_id):
+        logger.warning("identity vault send skipped: action_id=%s; the inbox URL is unset", action.action_id)
+        raise InboxUnavailable
+    # Conditional, since the vault's answer may already have moved it on.
+    IdentityAction.objects.filter(pk=action.pk, state=ActionState.RECEIVED).update(
+        state=ActionState.ENQUEUED, enqueued_at=timezone.now()
+    )
 
 
 def send_command(command_pk):
@@ -164,8 +201,6 @@ def _send(message, **ids):
                 "identity vault send failed: %s %s; check the inbox's URL and grant", named, sqs.describe(error)
             )
         else:
-            logger.warning(
-                "identity vault send failed: %s %s; it stays unsent and is sent again", named, sqs.describe(error)
-            )
+            logger.warning("identity vault send failed: %s %s; it stays unsent", named, sqs.describe(error))
         raise InboxUnavailable from None
     return True
