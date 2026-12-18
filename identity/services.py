@@ -10,6 +10,7 @@ reaches the log. Callers in admin also write Django's `LogEntry`.
 See docs/identity/vault-channel.md.
 """
 
+import hashlib
 import logging
 import re
 import uuid
@@ -17,7 +18,7 @@ from functools import partial
 from typing import NamedTuple
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 from identity_protocols.errors import IdError, ProtocolError
 from identity_protocols.ids import parse_id
@@ -269,9 +270,11 @@ class ApplicationRequest(NamedTuple):
     vault: Vault | None = None
 
 
+@transaction.atomic
 def provision_tenant(*, external_ref, name, client=None, actor=None):
     """The tenant for one Connect organisation: made once per creator and `external_ref`.
     Returns (tenant, created)."""
+    _lock_provisioning("tenant", client, external_ref)
     tenant, created = Tenant.objects.get_or_create(
         created_by=client, external_ref=external_ref, defaults={"name": name}
     )
@@ -290,6 +293,7 @@ def provision_application(request, *, client=None, actor=None):
     takes its key and is on at once, and the vault is told of it. A replay naming another tenant or vault is
     refused with CONFLICT.
     """
+    _lock_provisioning("application", client, request.external_ref)
     existing = _provisioned_before(request, client)
     if existing is not None:
         return existing, False
@@ -304,6 +308,17 @@ def provision_application(request, *, client=None, actor=None):
         vault_id=application.vault.vault_id,
     )
     return application, True
+
+
+def _lock_provisioning(kind, client, external_ref):
+    """Hold a transaction-scoped PostgreSQL advisory lock on what one creator provisions under one ref, so two
+    concurrent calls run one after the other, and the second finds the first's row: it is returned, or refused with
+    CONFLICT. A lock, rather than catching the unique constraint's IntegrityError, keeps a rejected INSERT's
+    statement out of the database's log."""
+    creator = client.pk if client is not None else "by-hand"
+    digest = hashlib.sha256(f"identity.{kind}:{creator}:{external_ref}".encode()).digest()
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [int.from_bytes(digest[:8], "big", signed=True)])
 
 
 def _provisioned_before(request, client):

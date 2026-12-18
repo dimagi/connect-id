@@ -1,10 +1,14 @@
 import logging
+import threading
+import time
+from unittest import mock
 
 import pytest
+from django.db import connection, transaction
 from django.utils import timezone
 from identity_protocols.errors import Code
 
-from identity import services
+from identity import services, tasks
 from identity.factories import (
     ApplicationFactory,
     ApplicationMemberFactory,
@@ -352,3 +356,66 @@ class TestRotateTransportKey:
         key.refresh_from_db()
         assert key.retired_at is None
         assert not VaultCommand.objects.exists()
+
+
+def queued_on_an_advisory_lock():
+    """Whether another connection is waiting on an advisory lock."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+        return cursor.fetchone()[0] > 0
+
+
+def in_a_second_call(provision):
+    """Start `provision` on another thread and connection, and wait until it queues on the provisioning lock.
+    Returns the thread and where its result goes."""
+    result = {}
+
+    def call():
+        try:
+            result["value"] = provision()
+        except Exception as error:  # the test asserts on it
+            result["value"] = error
+        finally:
+            connection.close()
+
+    thread = threading.Thread(target=call)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not queued_on_an_advisory_lock():
+        assert thread.is_alive() and time.monotonic() < deadline, "the second call never waited on the lock"
+        time.sleep(0.01)  # polling the lock's state, not timing the threads
+    return thread, result
+
+
+@pytest.mark.django_db(transaction=True)
+class TestConcurrentProvisioning:
+    """Two calls for one creator and ref at once: the second waits on the first's lock, then finds its row, with no
+    IntegrityError."""
+
+    @pytest.fixture(autouse=True)
+    def no_broker(self):
+        with mock.patch.object(tasks.send_vault_command, "delay"):
+            yield
+
+    def test_an_application_provisioned_meanwhile_is_returned(self, admin_user):
+        request = services.ApplicationRequest(TenantFactory(), "connect:opportunity:9", "Opp")
+
+        with transaction.atomic():
+            first, _ = services.provision_application(request, actor=admin_user)
+            thread, second = in_a_second_call(lambda: services.provision_application(request, actor=admin_user))
+        thread.join(timeout=30)
+
+        assert second["value"] == (first, False)
+        assert Application.objects.count() == 1
+
+    def test_a_tenant_provisioned_meanwhile_is_returned(self, admin_user):
+        def provision():
+            return services.provision_tenant(external_ref="connect:org:9", name="Org", actor=admin_user)
+
+        with transaction.atomic():
+            first, _ = provision()
+            thread, second = in_a_second_call(provision)
+        thread.join(timeout=30)
+
+        assert second["value"] == (first, False)
+        assert Tenant.objects.count() == 1
